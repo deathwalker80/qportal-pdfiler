@@ -72,6 +72,7 @@
         <file>resources/fullscreen.svg</file>
         <file>resources/create-pdf.svg</file>
         <file>resources/merge-pdf.svg</file>
+        <file>resources/check-updates.svg</file>
         <file>resources/split-pdf.svg</file>
         <file>resources/delete-annotations.svg</file>
         <file>resources/copy-text.svg</file>

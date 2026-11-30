@@ -25,6 +25,7 @@
 #include "pdfwidgetutils.h"
 #include "pdfapplicationtranslator.h"
 #include "pdfsettings.h"
+#include "pdfsingleinstance.h"
 #include "mainwindow.h"
 
 #include <QApplication>
@@ -109,11 +110,25 @@ int main(int argc, char *argv[])
     QIcon appIcon(":/app-icon.svg");
     QApplication::setWindowIcon(appIcon);
 
+    const QStringList fileNames = parser.positionalArguments();
+    const bool showAddFilesDialog = parser.isSet(addFiles);
+
+    // The application is not started again without files, if it is already running
+    pdfviewer::PDFSingleInstance singleInstance("pagemaster", &application);
+    if (fileNames.isEmpty() && !showAddFilesDialog && singleInstance.passToRunningInstance(QString()))
+    {
+        return 0;
+    }
+
     pdfpagemaster::MainWindow mainWindow(nullptr);
     mainWindow.show();
 
-    const QStringList fileNames = parser.positionalArguments();
-    const bool showAddFilesDialog = parser.isSet(addFiles);
+    singleInstance.setActivateFunction([&mainWindow]() { pdfviewer::PDFSingleInstance::activateWindow(&mainWindow); });
+    singleInstance.listen();
+    QObject::connect(&application, &QCoreApplication::aboutToQuit, &singleInstance, &pdfviewer::PDFSingleInstance::close);
+
+    // The process finishes, when the main window is closed
+    QObject::connect(&application, &QGuiApplication::lastWindowClosed, &application, []() { pdfviewer::PDFExitGuard::mainWindowClosed(); });
     QTimer::singleShot(0, &mainWindow, [&mainWindow, fileNames, showAddFilesDialog]()
     {
         mainWindow.addFiles(fileNames);
@@ -124,5 +139,7 @@ int main(int argc, char *argv[])
         }
     });
 
-    return application.exec();
+    const int result = application.exec();
+    pdfviewer::PDFExitGuard::eventLoopFinished();
+    return result;
 }

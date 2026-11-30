@@ -2021,6 +2021,8 @@ void PDFProgramController::readSettings(Settings settingsFlags)
         {
             m_mainWindow->restoreState(state);
         }
+
+        Q_EMIT windowStateRestored();
     }
 
     if (settingsFlags.testFlag(GeneralSettings))

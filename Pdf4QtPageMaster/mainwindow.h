@@ -288,7 +288,6 @@ private:
     QSignalMapper m_mapper;
     Qt::DropAction m_dropAction;
     bool m_isExporting = false;
-    QToolBar* m_ribbonToolBar = nullptr;
     QToolButton* m_qualityButton = nullptr;
     bool m_wasEnabledBeforeExport = true;
     bool m_isChangingExportProgressStep = false;

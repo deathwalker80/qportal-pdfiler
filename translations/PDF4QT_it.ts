@@ -23763,7 +23763,72 @@ Fai doppio clic sulla riga per aprire il testo della licenza.</translation>
         </message>
     </context>
     <context>
+        <name>pdfviewer::PDFUpdateChecker</name>
+        <message>
+            <location line="+0" />
+            <source>Later</source>
+            <translation>Più tardi</translation>
+        </message>
+        <message>
+            <location line="+0" />
+            <source>Open the download page</source>
+            <translation>Apri la pagina di download</translation>
+        </message>
+        <message>
+            <location line="+0" />
+            <source>A new version is available: %1.
+Installed version: %2.</source>
+            <translation>È disponibile una nuova versione: %1.
+Versione installata: %2.</translation>
+        </message>
+        <message>
+            <location line="+0" />
+            <source>You have the latest version (%1).</source>
+            <translation>Hai già la versione più recente (%1).</translation>
+        </message>
+        <message>
+            <location line="+0" />
+            <source>The check for updates was not possible. This computer is probably not connected to the internet.</source>
+            <translation>Non è stato possibile controllare gli aggiornamenti. Probabilmente questo computer non è collegato a internet.</translation>
+        </message>
+        <message>
+            <location line="+0" />
+            <source>Check for Updates</source>
+            <translation>Controlla aggiornamenti</translation>
+        </message>
+    </context>
+    <context>
         <name>pdfviewer::PDFEditorRibbon</name>
+        <message>
+            <location line="+0" />
+            <source>Checks for a newer version automatically when the application starts, once a day. Nothing is displayed, if the computer is not connected to the internet.</source>
+            <translation>Controlla in automatico se c&apos;è una versione più recente all&apos;avvio del programma, una volta al giorno. Se il computer non è collegato a internet non viene mostrato nulla.</translation>
+        </message>
+        <message>
+            <location line="+0" />
+            <source>Check at startup</source>
+            <translation>Controlla all&apos;avvio</translation>
+        </message>
+        <message>
+            <location line="+0" />
+            <source>Checks, if a newer version of the application is available. An internet connection is needed.</source>
+            <translation>Controlla se è disponibile una versione più recente del programma. Serve la connessione a internet.</translation>
+        </message>
+        <message>
+            <location line="+0" />
+            <source>Updates</source>
+            <translation>Aggiornamenti</translation>
+        </message>
+        <message>
+            <location line="+0" />
+            <source>Check at Startup</source>
+            <translation>Controlla all&apos;avvio</translation>
+        </message>
+        <message>
+            <location line="+0" />
+            <source>Check for Updates</source>
+            <translation>Controlla aggiornamenti</translation>
+        </message>
         <message>
             <location filename="../Pdf4QtLibGui/pdfeditorribbon.cpp" line="+80" />
             <location line="+84" />

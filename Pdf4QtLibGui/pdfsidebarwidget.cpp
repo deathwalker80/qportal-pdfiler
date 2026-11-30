@@ -98,6 +98,9 @@ PDFSidebarWidget::PDFSidebarWidget(pdf::PDFDrawWidgetProxy* proxy,
 {
     ui->setupUi(this);
 
+    // The opened panel keeps a usable width, when another dock widget is displayed in the window
+    ui->stackedWidget->setMinimumWidth(pdf::PDFWidgetUtils::scaleDPI_x(this, 220));
+
     // Outline
     QIcon outlineIcon(":/resources/outline.svg");
     m_outlineTreeModel = new pdf::PDFOutlineTreeItemModel(qMove(outlineIcon), editableOutline, this);

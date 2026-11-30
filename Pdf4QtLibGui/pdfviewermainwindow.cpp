@@ -49,6 +49,7 @@
 #include "pdfactioncombobox.h"
 #include "pdfeditorribbon.h"
 #include "pdfwelcomepage.h"
+#include "pdfsingleinstance.h"
 
 #include <QPainter>
 #include <QSettings>
@@ -478,6 +479,9 @@ void PDFViewerMainWindow::closeEvent(QCloseEvent* event)
 
         m_programController->closeDocument();
         event->accept();
+
+        // The process finishes, when the main window is closed
+        PDFExitGuard::mainWindowClosed();
     }
 }
 

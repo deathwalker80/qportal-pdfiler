@@ -27,6 +27,8 @@
 #include "pdfviewersettings.h"
 #include "pdfapplicationtranslator.h"
 #include "pdfsettings.h"
+#include "pdfsingleinstance.h"
+#include "pdfprogramcontroller.h"
 
 #include <QSettings>
 #include <QApplication>
@@ -102,14 +104,46 @@ int main(int argc, char *argv[])
     QIcon appIcon(":/app-icon.svg");
     QApplication::setWindowIcon(appIcon);
 
+    // The application is not started again, if it is already running with the same file (or without a file)
+    const QStringList arguments = parser.positionalArguments();
+    pdfviewer::PDFSingleInstance singleInstance("editor", &application);
+    if (singleInstance.passToRunningInstance(!arguments.isEmpty() ? arguments.front() : QString()))
+    {
+        return 0;
+    }
+
     pdfviewer::PDFEditorMainWindow mainWindow;
     mainWindow.show();
 
-    QStringList arguments = parser.positionalArguments();
+    pdfviewer::PDFProgramController* programController = mainWindow.getProgramController();
+    singleInstance.setCurrentFileFunction([programController]()
+    {
+        if (!programController->canClose())
+        {
+            // Document is being read
+            return QString("*");
+        }
+
+        if (!programController->getDocument())
+        {
+            return QString();
+        }
+
+        // New document, which has not been saved yet, has no file
+        const QString fileName = programController->getOriginalFileName();
+        return !fileName.isEmpty() ? fileName : QString("*");
+    });
+    singleInstance.setOpenFileFunction([programController](const QString& fileName) { programController->openDocument(fileName); });
+    singleInstance.setActivateFunction([&mainWindow]() { pdfviewer::PDFSingleInstance::activateWindow(&mainWindow); });
+    singleInstance.listen();
+    QObject::connect(&application, &QCoreApplication::aboutToQuit, &singleInstance, &pdfviewer::PDFSingleInstance::close);
+
     if (!arguments.isEmpty())
     {
-        mainWindow.getProgramController()->openDocument(arguments.front());
+        programController->openDocument(arguments.front());
     }
 
-    return application.exec();
+    const int result = application.exec();
+    pdfviewer::PDFExitGuard::eventLoopFinished();
+    return result;
 }

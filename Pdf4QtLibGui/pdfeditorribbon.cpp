@@ -21,6 +21,7 @@
 // SOFTWARE.
 
 #include "pdfeditorribbon.h"
+#include "pdfupdatechecker.h"
 #include "pdfribbon.h"
 #include "pdfprogramcontroller.h"
 #include "pdfrecentfilemanager.h"
@@ -32,6 +33,8 @@
 #include <QLabel>
 #include <QToolBar>
 #include <QMenuBar>
+#include <QVBoxLayout>
+#include <QLayout>
 #include <QSpinBox>
 #include <QStatusBar>
 #include <QBoxLayout>
@@ -68,8 +71,8 @@ PDFEditorRibbon::PDFEditorRibbon(QMainWindow* mainWindow,
     m_outlineNewItemAction(outlineNewItemAction),
     m_ribbon(new PDFRibbon(mainWindow)),
     m_homePage(nullptr),
-    m_ribbonToolBar(nullptr),
     m_editorActivateAction(nullptr),
+    m_updateChecker(nullptr),
     m_fontComboBox(nullptr),
     m_fontSizeComboBox(nullptr),
     m_boldButton(nullptr),
@@ -160,23 +163,28 @@ QIcon PDFEditorRibbon::getIcon(const QString& fileName) const
 
 void PDFEditorRibbon::installIntoMainWindow(QToolBar* classicToolBar)
 {
-    // The ribbon is placed into its own toolbar, so it spans the whole
-    // width of the window, above the sidebar.
-    m_ribbonToolBar = new QToolBar(tr("Ribbon"), m_mainWindow);
-    m_ribbonToolBar->setObjectName("RibbonToolBar");
-    m_ribbonToolBar->setMovable(false);
-    m_ribbonToolBar->setFloatable(false);
-    m_ribbonToolBar->setAllowedAreas(Qt::TopToolBarArea);
-    m_ribbonToolBar->setContentsMargins(0, 0, 0, 0);
-    m_ribbonToolBar->layout()->setContentsMargins(0, 0, 0, 0);
-    m_ribbonToolBar->setStyleSheet("QToolBar#RibbonToolBar { border: none; padding: 0px; spacing: 0px; }");
-    m_ribbonToolBar->toggleViewAction()->setVisible(false);
-    m_ribbonToolBar->addWidget(m_ribbon);
-    m_mainWindow->insertToolBar(classicToolBar, m_ribbonToolBar);
-    m_mainWindow->insertToolBarBreak(classicToolBar);
-    hideClassicToolBars();
+    Q_UNUSED(classicToolBar);
 
-    m_mainWindow->menuBar()->hide();
+    // The ribbon takes the place of the menu bar, so it spans the whole width
+    // of the window, above the sidebar. It is not a toolbar, because the state
+    // of the window restored from the settings can move or remove the toolbars.
+    // The menu bar is kept (hidden), its menus and actions are still used.
+    QMenuBar* menuBar = m_mainWindow->menuBar();
+
+    QWidget* menuWidget = new QWidget(m_mainWindow);
+    menuWidget->setObjectName("RibbonMenuWidget");
+
+    QVBoxLayout* menuWidgetLayout = new QVBoxLayout(menuWidget);
+    menuWidgetLayout->setContentsMargins(0, 0, 0, 0);
+    menuWidgetLayout->setSpacing(0);
+    menuWidgetLayout->addWidget(menuBar);
+    menuWidgetLayout->addWidget(m_ribbon);
+    menuBar->hide();
+
+    m_mainWindow->layout()->setMenuBar(menuWidget);
+
+    hideClassicToolBars();
+    connect(m_programController, &PDFProgramController::windowStateRestored, this, &PDFEditorRibbon::hideClassicToolBars);
 
     // Shortcuts of the actions are active, even if the menu bar is hidden
     for (QAction* action : m_actionManager->getActions())
@@ -226,11 +234,8 @@ void PDFEditorRibbon::hideClassicToolBars()
     // state of the window (restored from the settings) can make them visible again.
     for (QToolBar* toolBar : m_mainWindow->findChildren<QToolBar*>(Qt::FindDirectChildrenOnly))
     {
-        if (toolBar != m_ribbonToolBar)
-        {
-            toolBar->hide();
-            toolBar->toggleViewAction()->setVisible(false);
-        }
+        toolBar->hide();
+        toolBar->toggleViewAction()->setVisible(false);
     }
 }
 
@@ -598,6 +603,26 @@ void PDFEditorRibbon::createHelpPage()
     PDFRibbonGroup* helpGroup = page->addGroup(tr("Help"));
     helpGroup->addLargeAction(getAction(PDFActionManager::About), tr("About"), tr("Shows the version of the application, the authors and the licenses."));
     helpGroup->addLargeAction(getAction(PDFActionManager::GetSource), tr("Source Code"), tr("Opens the web page with the source code of the application."));
+
+    // Updates of the application
+    m_updateChecker = new PDFUpdateChecker(m_mainWindow, this);
+
+    QAction* checkForUpdatesAction = new QAction(getIcon(":/resources/check-updates.svg"), tr("Check for Updates"), this);
+    checkForUpdatesAction->setObjectName("actionCheckForUpdates");
+    connect(checkForUpdatesAction, &QAction::triggered, m_updateChecker, &PDFUpdateChecker::checkNow);
+
+    QAction* checkAtStartupAction = new QAction(tr("Check at Startup"), this);
+    checkAtStartupAction->setObjectName("actionCheckForUpdatesAtStartup");
+    checkAtStartupAction->setCheckable(true);
+    checkAtStartupAction->setChecked(PDFUpdateChecker::isCheckAtStartupEnabled());
+    connect(checkAtStartupAction, &QAction::toggled, this, [](bool checked) { PDFUpdateChecker::setCheckAtStartupEnabled(checked); });
+
+    PDFRibbonGroup* updatesGroup = page->addGroup(tr("Updates"));
+    updatesGroup->addLargeAction(checkForUpdatesAction, tr("Check for Updates"), tr("Checks, if a newer version of the application is available. An internet connection is needed."));
+    updatesGroup->addSmallAction(checkAtStartupAction, tr("Check at startup"), tr("Checks for a newer version automatically when the application starts, once a day. Nothing is displayed, if the computer is not connected to the internet."));
+
+    // Automatic check is started after the window is displayed
+    QTimer::singleShot(5000, m_updateChecker, &PDFUpdateChecker::checkAtStartup);
 }
 
 void PDFEditorRibbon::createFontGroup(PDFRibbonPage* page)

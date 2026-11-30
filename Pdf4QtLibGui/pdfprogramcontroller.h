@@ -354,6 +354,9 @@ public:
 signals:
     void queryPasswordRequest(QString* password, bool* ok);
 
+    /// State of the main window (toolbars, dock widgets) has been restored from the settings
+    void windowStateRestored();
+
 private:
 
     struct AsyncReadingResult

@@ -51,6 +51,7 @@ class PDFRibbon;
 class PDFRibbonPage;
 class PDFActionManager;
 class PDFProgramController;
+class PDFUpdateChecker;
 
 /// Ribbon of the editor and of the viewer: the commands of the application are
 /// arranged into tabs and groups with labels and descriptions, as in the office
@@ -134,9 +135,9 @@ private:
     QAction* m_outlineNewItemAction;
     PDFRibbon* m_ribbon;
     PDFRibbonPage* m_homePage;
-    QToolBar* m_ribbonToolBar;
 
     QAction* m_editorActivateAction;
+    PDFUpdateChecker* m_updateChecker;
     QPointer<pdf::PDFPageContentEditorWidget> m_connectedEditorWidget;
     QFontComboBox* m_fontComboBox;
     QComboBox* m_fontSizeComboBox;

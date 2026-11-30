@@ -1423,23 +1423,23 @@ void MainWindow::createRibbon()
     ribbon->finish();
     ribbon->setCurrentPage(homePage);
 
-    // The ribbon replaces the menu bar and the toolbars (the menus stay for their shortcuts)
-    QToolBar* ribbonToolBar = new QToolBar(tr("Ribbon"), this);
-    ribbonToolBar->setObjectName("ribbon_toolbar");
-    ribbonToolBar->setMovable(false);
-    ribbonToolBar->setFloatable(false);
-    ribbonToolBar->setContentsMargins(0, 0, 0, 0);
-    ribbonToolBar->layout()->setContentsMargins(0, 0, 0, 0);
-    ribbonToolBar->setStyleSheet("QToolBar#ribbon_toolbar { border: none; padding: 0px; spacing: 0px; }");
-    ribbonToolBar->toggleViewAction()->setVisible(false);
-    ribbonToolBar->addWidget(ribbon);
-    m_ribbonToolBar = ribbonToolBar;
+    // The ribbon takes the place of the menu bar. It is not a toolbar, because the state
+    // of the window restored from the settings can move or remove the toolbars.
+    // The menu bar is kept (hidden), its menus and actions are still used.
+    QMenuBar* mainMenuBar = menuBar();
 
-    QList<QToolBar*> classicToolBars = findChildren<QToolBar*>(Qt::FindDirectChildrenOnly);
-    classicToolBars.removeAll(ribbonToolBar);
-    insertToolBar(classicToolBars.isEmpty() ? nullptr : classicToolBars.front(), ribbonToolBar);
+    QWidget* menuWidget = new QWidget(this);
+    menuWidget->setObjectName("ribbon_menu_widget");
+
+    QVBoxLayout* menuWidgetLayout = new QVBoxLayout(menuWidget);
+    menuWidgetLayout->setContentsMargins(0, 0, 0, 0);
+    menuWidgetLayout->setSpacing(0);
+    menuWidgetLayout->addWidget(mainMenuBar);
+    menuWidgetLayout->addWidget(ribbon);
+    mainMenuBar->hide();
+
+    layout()->setMenuBar(menuWidget);
     hideClassicToolBars();
-    menuBar()->hide();
 
     for (QAction* action : findChildren<QAction*>())
     {
@@ -1463,11 +1463,8 @@ void MainWindow::hideClassicToolBars()
     // The state of the window restored from the settings can show the toolbars again
     for (QToolBar* toolBar : findChildren<QToolBar*>(Qt::FindDirectChildrenOnly))
     {
-        if (toolBar != m_ribbonToolBar)
-        {
-            toolBar->hide();
-            toolBar->toggleViewAction()->setVisible(false);
-        }
+        toolBar->hide();
+        toolBar->toggleViewAction()->setVisible(false);
     }
 }
 
