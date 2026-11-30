@@ -82,6 +82,7 @@
 #include <QAbstractItemView>
 #include <QStatusBar>
 #include <QVBoxLayout>
+#include <QStandardPaths>
 #include <QTimer>
 #include <QHBoxLayout>
 #include <QDate>
@@ -2900,7 +2901,41 @@ void MainWindow::exportAssembledDocuments(std::vector<std::vector<pdf::PDFDocume
         }
         return previewItems;
     });
-    if (dialog.exec() != QDialog::Accepted)
+    // One output document is saved by the standard dialog for saving of a file (it asks,
+    // if an existing file is to be replaced). The dialog with the template of the file
+    // names is used, when more documents are created.
+    const bool isSingleOutput = assembledDocuments.size() == 1;
+    QString singleOutputFileName;
+    if (isSingleOutput)
+    {
+        QString proposedFileName;
+        const std::vector<AssembleOutputSettingsDialog::OutputPreviewItem> previewItems = dialog.getOutputPreviewItems();
+        if (!previewItems.empty() && !previewItems.front().pageCount.isEmpty())
+        {
+            proposedFileName = previewItems.front().fileName;
+        }
+        else
+        {
+            proposedFileName = QDir(QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation)).filePath(tr("Document.pdf"));
+        }
+
+        singleOutputFileName = QFileDialog::getSaveFileName(this, tr("Save PDF"), proposedFileName, tr("PDF document (*.pdf)"));
+        if (singleOutputFileName.isEmpty())
+        {
+            return;
+        }
+
+        if (QFileInfo(singleOutputFileName).suffix().isEmpty())
+        {
+            singleOutputFileName += ".pdf";
+        }
+
+        // The directory and the name are proposed the next time
+        const QFileInfo singleOutputFileInfo(singleOutputFileName);
+        dialog.setOutput(singleOutputFileInfo.absolutePath(), singleOutputFileInfo.fileName());
+        dialog.storeSettings();
+    }
+    else if (dialog.exec() != QDialog::Accepted)
     {
         return;
     }
@@ -2921,7 +2956,7 @@ void MainWindow::exportAssembledDocuments(std::vector<std::vector<pdf::PDFDocume
         directory = m_settings.directory;
     }
     QString fileNameTemplate = dialog.getFileName();
-    const bool isOverwriteEnabled = dialog.isOverwriteFiles();
+    const bool isOverwriteEnabled = isSingleOutput || dialog.isOverwriteFiles();
     pdf::PDFDocumentManipulator::OutlineMode outlineMode = dialog.getOutlineMode();
     const bool isImageOptimizationEnabled = dialog.isImageOptimizationEnabled();
     const pdf::PDFImageOptimizer::Settings imageOptimizationSettings = dialog.getImageOptimizationSettings();
@@ -2943,7 +2978,8 @@ void MainWindow::exportAssembledDocuments(std::vector<std::vector<pdf::PDFDocume
         const int validationSourcePageIndex = qMax(int(samplePage.pageIndex + 1), 1);
         const QString validationGroupName = assembledDocumentGroupNames[validationOutputIndex - 1];
         auto [validationSourceName, validationSourceBase, validationSourceExtension] = sourceInfo(samplePage);
-        const QString validationFileName = createOutputFileName(fileNameTemplate, directory, validationOutputIndex, validationOutputIndex, validationSourceDocumentIndex, validationSourcePageIndex, validationGroupName, validationSourceName, validationSourceBase, validationSourceExtension);
+        // The name selected in the dialog for saving of a file is used as it is (no placeholders)
+        const QString validationFileName = isSingleOutput ? singleOutputFileName : createOutputFileName(fileNameTemplate, directory, validationOutputIndex, validationOutputIndex, validationSourceDocumentIndex, validationSourcePageIndex, validationGroupName, validationSourceName, validationSourceBase, validationSourceExtension);
 
         const QString validationFileNameKey = normalizedOutputPathKey(validationFileName);
         if (generatedFileNames.contains(validationFileNameKey))

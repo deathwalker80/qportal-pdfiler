@@ -19390,6 +19390,45 @@ li.checked::marker { content: "\2612"; }
     <context>
         <name>pdfpagemaster::AssembleOutputSettingsDialog</name>
         <message>
+            <location line="+0" />
+            <source>The documents cannot be created:
+%1</source>
+            <translation>Non è possibile creare i documenti:
+%1</translation>
+        </message>
+        <message>
+            <location line="+0" />
+            <source>There are no pages to save.</source>
+            <translation>Non ci sono pagine da salvare.</translation>
+        </message>
+        <message>
+            <location line="+0" />
+            <source>Replace File</source>
+            <translation>Sostituisci file</translation>
+        </message>
+        <message>
+            <location line="+0" />
+            <source>These files already exist:
+%1
+
+Do you want to replace them?</source>
+            <translation>Questi file esistono già:
+%1
+
+Vuoi sostituirli?</translation>
+        </message>
+        <message>
+            <location line="+0" />
+            <source>The file already exists:
+%1
+
+Do you want to replace it?</source>
+            <translation>Il file esiste già:
+%1
+
+Vuoi sostituirlo?</translation>
+        </message>
+        <message>
             <location filename="../Pdf4QtPageMaster/assembleoutputsettingsdialog.cpp" line="+92" />
             <source>No Outline</source>
             <translation>Nessun segnalibro</translation>
@@ -19751,6 +19790,16 @@ li.checked::marker { content: "\2612"; }
     </context>
     <context>
         <name>pdfpagemaster::MainWindow</name>
+        <message>
+            <location line="+0" />
+            <source>Save PDF</source>
+            <translation>Salva PDF</translation>
+        </message>
+        <message>
+            <location line="+0" />
+            <source>Document.pdf</source>
+            <translation>Documento.pdf</translation>
+        </message>
         <message>
             <location line="+0" />
             <source>Browse...</source>

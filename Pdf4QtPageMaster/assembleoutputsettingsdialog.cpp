@@ -34,6 +34,9 @@
 #include <QLabel>
 #include <QLineEdit>
 #include <QMessageBox>
+#include <QStringList>
+#include <QDir>
+#include <QSignalBlocker>
 #include <QPushButton>
 #include <QSettings>
 #include <QTableWidget>
@@ -245,8 +248,20 @@ pdf::PDFImageOptimizer::Settings AssembleOutputSettingsDialog::getImageOptimizat
     return settings;
 }
 
+void AssembleOutputSettingsDialog::setOutput(const QString& directory, const QString& fileName)
+{
+    ui->directoryEdit->setText(directory);
+    ui->fileTemplateEdit->setText(fileName);
+}
+
+std::vector<AssembleOutputSettingsDialog::OutputPreviewItem> AssembleOutputSettingsDialog::getOutputPreviewItems() const
+{
+    return m_outputPreviewFactory ? m_outputPreviewFactory() : std::vector<OutputPreviewItem>();
+}
+
 void AssembleOutputSettingsDialog::setOutputPreview(const std::vector<OutputPreviewItem>& items)
 {
+    m_previewItems = items;
     m_hasBlockingPreviewItems = items.empty();
     m_previewTable->setRowCount(int(items.size()));
     if (items.empty())
@@ -279,9 +294,71 @@ void AssembleOutputSettingsDialog::setOutputPreviewFactory(std::function<std::ve
 void AssembleOutputSettingsDialog::accept()
 {
     refreshOutputPreview();
+
+    if (m_hasBlockingPreviewItems && !ui->overwriteFilesCheckBox->isChecked())
+    {
+        // If the only problem is, that some files already exist, the user is asked to overwrite them
+        const std::vector<OutputPreviewItem> blockedItems = m_previewItems;
+        {
+            QSignalBlocker blocker(ui->overwriteFilesCheckBox);
+            ui->overwriteFilesCheckBox->setChecked(true);
+        }
+        refreshOutputPreview();
+
+        if (!m_hasBlockingPreviewItems)
+        {
+            QStringList existingFiles;
+            for (const OutputPreviewItem& item : blockedItems)
+            {
+                if (item.isBlocking)
+                {
+                    existingFiles << QDir::toNativeSeparators(item.fileName);
+                }
+            }
+
+            constexpr int MAX_DISPLAYED_FILES = 8;
+            QString fileList = existingFiles.mid(0, MAX_DISPLAYED_FILES).join(QChar('\n'));
+            if (existingFiles.size() > MAX_DISPLAYED_FILES)
+            {
+                fileList += QString("\n...");
+            }
+
+            const QString question = existingFiles.size() == 1 ? tr("The file already exists:\n%1\n\nDo you want to replace it?").arg(fileList)
+                                                               : tr("These files already exist:\n%1\n\nDo you want to replace them?").arg(fileList);
+            if (QMessageBox::question(this, tr("Replace File"), question, QMessageBox::Yes | QMessageBox::No, QMessageBox::No) != QMessageBox::Yes)
+            {
+                QSignalBlocker blocker(ui->overwriteFilesCheckBox);
+                ui->overwriteFilesCheckBox->setChecked(false);
+                refreshOutputPreview();
+                return;
+            }
+        }
+        else
+        {
+            QSignalBlocker blocker(ui->overwriteFilesCheckBox);
+            ui->overwriteFilesCheckBox->setChecked(false);
+            refreshOutputPreview();
+        }
+    }
+
     if (m_hasBlockingPreviewItems)
     {
-        QMessageBox::warning(this, tr("Output Preview"), tr("The output preview contains errors. Please fix them before assembling documents."));
+        // The problems are named, so the user knows, what is to be fixed
+        QStringList problems;
+        for (const OutputPreviewItem& item : m_previewItems)
+        {
+            if (item.isBlocking)
+            {
+                problems << QString("%1: %2").arg(QDir::toNativeSeparators(item.fileName), item.status);
+            }
+        }
+
+        if (problems.isEmpty())
+        {
+            problems << tr("There are no pages to save.");
+        }
+
+        QMessageBox::warning(this, tr("Output Preview"), tr("The documents cannot be created:\n%1").arg(problems.mid(0, 8).join(QChar('\n'))));
         return;
     }
 

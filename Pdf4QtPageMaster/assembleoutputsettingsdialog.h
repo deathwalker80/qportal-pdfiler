@@ -61,6 +61,15 @@ public:
 
     QString getDirectory() const;
     QString getFileName() const;
+
+    /// Sets the output directory and the template of the file name
+    void setOutput(const QString& directory, const QString& fileName);
+
+    /// Returns the current items of the output preview (created by the factory)
+    std::vector<OutputPreviewItem> getOutputPreviewItems() const;
+
+    /// Stores the settings of the dialog (as when the dialog is accepted)
+    void storeSettings() const { saveSettings(); }
     bool isOverwriteFiles() const;
     pdf::PDFDocumentManipulator::OutlineMode getOutlineMode() const;
     bool isImageOptimizationEnabled() const;
@@ -92,6 +101,7 @@ private:
     QString m_defaultDirectory;
     std::function<std::vector<OutputPreviewItem>()> m_outputPreviewFactory;
     bool m_hasBlockingPreviewItems = false;
+    std::vector<OutputPreviewItem> m_previewItems;
     pdf::PDFImageOptimizer::Settings m_imageOptimizationSettings;
 };
 
