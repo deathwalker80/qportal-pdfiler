@@ -25,6 +25,8 @@
 
 #include <QDialog>
 #include <QPen>
+#include "pdfeditedtextmarkup.h"
+
 #include <QBrush>
 
 #include <vector>
@@ -88,20 +90,7 @@ private:
     void setPenColor(QColor color);
     void setBrushColor(QColor color);
 
-    /// Line of the edited text. The text of a text element is stored with formatting
-    /// codes (position, font, spacing...), the user edits the plain text of the lines.
-    struct TextLine
-    {
-        QString markup; ///< Original text of the line with all formatting codes
-        QString prefix; ///< Formatting codes at the beginning of the line
-        QString text;   ///< Plain text of the line
-    };
-
-    /// Splits the text with formatting codes into the lines of plain text.
-    /// \param markup Text with formatting codes
-    /// \param[out] lines Lines of the text
-    /// \returns False, if the text cannot be edited as plain text
-    static bool parseTextMarkup(const QString& markup, std::vector<TextLine>& lines);
+    using TextLine = PDFEditedTextMarkup::TextLine;
 
     /// Creates the text with formatting codes from the edited plain text. Lines, which
     /// were not changed, keep their original formatting codes.

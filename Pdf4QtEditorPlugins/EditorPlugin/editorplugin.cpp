@@ -24,6 +24,7 @@
 #include "pdfdrawwidget.h"
 #include "pdfutils.h"
 #include "pdfpagecontenteditorwidget.h"
+#include "pdfwidgetutils.h"
 #include "pdfpagecontenteditorstylesettings.h"
 #include "pdfdocumentbuilder.h"
 #include "pdfcertificatemanagerdialog.h"
@@ -44,6 +45,9 @@
 #include <QLabel>
 #include <QPushButton>
 #include <QHBoxLayout>
+#include <QPlainTextEdit>
+#include <QKeyEvent>
+#include <QFontMetrics>
 
 namespace pdfplugin
 {
@@ -666,6 +670,12 @@ void EditorPlugin::onSceneEditElement(const std::set<pdf::PDFInteger>& elements)
         return;
     }
 
+    // Text of the page is edited directly on the page
+    if (startInPlaceTextEditing(element))
+    {
+        return;
+    }
+
     std::unique_ptr<pdf::PDFPageContentElement> clonedElement(element->clone());
     if (pdf::PDFPageContentEditorStyleSettings::showEditElementStyleDialog(m_dataExchangeInterface->getMainWindow(), clonedElement.get()))
     {
@@ -684,6 +694,192 @@ void EditorPlugin::onSceneEditElement(const std::set<pdf::PDFInteger>& elements)
         m_scene.replaceElement(clonedElement.release());
         updateGraphics();
     }
+}
+
+bool EditorPlugin::startInPlaceTextEditing(pdf::PDFPageContentElement* element)
+{
+    finishInPlaceTextEditing(true);
+
+    pdf::PDFPageContentElementEdited* editedElement = element->asElementEdited() ? dynamic_cast<pdf::PDFPageContentElementEdited*>(element) : nullptr;
+    if (!editedElement)
+    {
+        return false;
+    }
+
+    const pdf::PDFEditedPageContentElementText* textElement = editedElement->getElement()->asText();
+    if (!textElement)
+    {
+        return false;
+    }
+
+    std::vector<pdf::PDFEditedTextMarkup::TextLine> lines;
+    if (!pdf::PDFEditedTextMarkup::parse(textElement->getItemsAsText(), lines) || lines.empty())
+    {
+        // Text has characters, which cannot be typed - it is edited in the dialog
+        return false;
+    }
+
+    const pdf::PDFWidgetSnapshot snapshot = m_widget->getDrawWidgetProxy()->getSnapshot();
+    const pdf::PDFWidgetSnapshot::SnapshotItem* pageSnapshot = snapshot.getPageSnapshot(element->getPageIndex());
+    if (!pageSnapshot)
+    {
+        return false;
+    }
+
+    QWidget* drawWidget = m_widget->getDrawWidget()->getWidget();
+    const QRectF textRect = pageSnapshot->pageToDeviceMatrix.mapRect(element->getBoundingBox());
+    if (!textRect.isValid())
+    {
+        return false;
+    }
+
+    m_inPlaceElementId = element->getElementId();
+    m_inPlaceTextLines = std::move(lines);
+
+    QPlainTextEdit* textEdit = new QPlainTextEdit(drawWidget);
+    textEdit->setObjectName("inPlaceTextEdit");
+    textEdit->setFrameShape(QFrame::NoFrame);
+    textEdit->setLineWrapMode(QPlainTextEdit::NoWrap);
+    textEdit->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    textEdit->setVerticalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    textEdit->document()->setDocumentMargin(1.0);
+    textEdit->setStyleSheet("QPlainTextEdit#inPlaceTextEdit { background: #ffffff; color: #000000; border: 2px solid #0b62c4; selection-background-color: #0b62c4; selection-color: #ffffff; }");
+    textEdit->setToolTip(tr("Type the new text. Enter confirms, Esc cancels."));
+
+    // Size of the font follows the height of the lines of the text on the screen
+    const int lineCount = int(m_inPlaceTextLines.size());
+    const qreal lineHeight = textRect.height() / lineCount;
+    QFont font = textEdit->font();
+    font.setPixelSize(qBound(9, qRound(lineHeight * 0.80), 96));
+    textEdit->setFont(font);
+
+    const QString plainText = pdf::PDFEditedTextMarkup::getPlainText(m_inPlaceTextLines);
+    textEdit->setPlainText(plainText);
+
+    // The editor covers only the text. It becomes wider, when the text becomes longer.
+    const QFontMetrics fontMetrics(font);
+    const int border = 3;
+    const int extraWidth = pdf::PDFWidgetUtils::scaleDPI_x(drawWidget, 16);
+    const int minimalWidth = qRound(textRect.width()) + 2 * border;
+    const int left = qRound(textRect.left()) - border;
+    const int top = qRound(textRect.top()) - border;
+    const int height = qMax(qRound(textRect.height()), lineCount * fontMetrics.height()) + 2 * border;
+
+    auto updateGeometry = [textEdit, drawWidget, fontMetrics, minimalWidth, extraWidth, left, top, height]()
+    {
+        int textWidth = 0;
+        const QStringList texts = textEdit->toPlainText().split(QChar('\n'));
+        for (const QString& text : texts)
+        {
+            textWidth = qMax(textWidth, fontMetrics.horizontalAdvance(text));
+        }
+
+        QRect geometry(left, top, qMax(minimalWidth, textWidth + extraWidth), height);
+        geometry.setRight(qMin(geometry.right(), drawWidget->width() - 2));
+        geometry.setBottom(qMin(geometry.bottom(), drawWidget->height() - 2));
+        textEdit->setGeometry(geometry);
+    };
+
+    updateGeometry();
+    connect(textEdit, &QPlainTextEdit::textChanged, textEdit, updateGeometry);
+
+    textEdit->installEventFilter(this);
+    textEdit->show();
+    textEdit->raise();
+    textEdit->setFocus();
+    textEdit->selectAll();
+    m_inPlaceTextEdit = textEdit;
+
+    // The position of the editor is not valid, when the page is scrolled or zoomed
+    connect(m_widget->getDrawWidgetProxy(), &pdf::PDFDrawWidgetProxy::drawSpaceChanged, textEdit, [this]() { finishInPlaceTextEditing(true); });
+    return true;
+}
+
+void EditorPlugin::finishInPlaceTextEditing(bool commit)
+{
+    if (!m_inPlaceTextEdit)
+    {
+        return;
+    }
+
+    // The editor is released first - the functions below can be called again, when it loses the focus
+    QPlainTextEdit* textEdit = m_inPlaceTextEdit;
+    m_inPlaceTextEdit = nullptr;
+
+    const QString text = textEdit->toPlainText();
+    const pdf::PDFInteger elementId = m_inPlaceElementId;
+    const std::vector<pdf::PDFEditedTextMarkup::TextLine> lines = std::move(m_inPlaceTextLines);
+    m_inPlaceElementId = -1;
+    m_inPlaceTextLines.clear();
+
+    textEdit->removeEventFilter(this);
+    textEdit->hide();
+    textEdit->deleteLater();
+    m_widget->getDrawWidget()->getWidget()->setFocus();
+
+    if (!commit || !m_scene.isActive() || text == pdf::PDFEditedTextMarkup::getPlainText(lines))
+    {
+        return;
+    }
+
+    const pdf::PDFPageContentElement* element = m_scene.getElementById(elementId);
+    if (!element)
+    {
+        return;
+    }
+
+    std::unique_ptr<pdf::PDFPageContentElement> clonedElement(element->clone());
+    pdf::PDFPageContentElementEdited* editedElement = dynamic_cast<pdf::PDFPageContentElementEdited*>(clonedElement.get());
+    pdf::PDFEditedPageContentElementText* textElement = editedElement ? editedElement->getElement()->asText() : nullptr;
+    if (!textElement)
+    {
+        return;
+    }
+
+    textElement->setItemsAsText(pdf::PDFEditedTextMarkup::create(lines, text));
+    if (!updateTextElement(editedElement))
+    {
+        return;
+    }
+
+    m_scene.replaceElement(clonedElement.release());
+    updateGraphics();
+}
+
+bool EditorPlugin::eventFilter(QObject* watched, QEvent* event)
+{
+    if (m_inPlaceTextEdit && watched == m_inPlaceTextEdit)
+    {
+        switch (event->type())
+        {
+            case QEvent::KeyPress:
+            {
+                QKeyEvent* keyEvent = static_cast<QKeyEvent*>(event);
+                if (keyEvent->key() == Qt::Key_Escape)
+                {
+                    finishInPlaceTextEditing(false);
+                    return true;
+                }
+
+                // Shift + Enter moves to the next line of the text, Enter confirms
+                if ((keyEvent->key() == Qt::Key_Return || keyEvent->key() == Qt::Key_Enter) && !keyEvent->modifiers().testFlag(Qt::ShiftModifier))
+                {
+                    finishInPlaceTextEditing(true);
+                    return true;
+                }
+                break;
+            }
+
+            case QEvent::FocusOut:
+                finishInPlaceTextEditing(true);
+                break;
+
+            default:
+                break;
+        }
+    }
+
+    return pdf::PDFPlugin::eventFilter(watched, event);
 }
 
 void EditorPlugin::onSceneEditSingleElement(pdf::PDFInteger elementId)
@@ -795,6 +991,11 @@ void EditorPlugin::setActive(bool active)
             m_widget->getToolManager()->setActiveTool(nullptr);
         }
 
+        if (!active)
+        {
+            finishInPlaceTextEditing(false);
+        }
+
         m_scene.setActive(active);
         if (!active)
         {
@@ -854,7 +1055,7 @@ void EditorPlugin::updateMessageBar()
         QLabel* titleLabel = new QLabel(tr("Editing is on."), messageBar);
         titleLabel->setObjectName("editorMessageBarTitle");
 
-        QLabel* textLabel = new QLabel(tr("Double-click a text or an image to change it. Click it to select it, drag it to move it, press Delete to remove it."), messageBar);
+        QLabel* textLabel = new QLabel(tr("Double-click a text to type on it (Enter confirms, Esc cancels). Click a text or an image to select it, drag it to move it, press Delete to remove it."), messageBar);
         textLabel->setObjectName("editorMessageBarText");
         textLabel->setWordWrap(true);
 
@@ -900,7 +1101,7 @@ void EditorPlugin::updateMessageBar()
     {
         if (QLabel* textLabel = m_messageBar->findChild<QLabel*>("editorMessageBarText"))
         {
-            QString text = tr("Double-click a text or an image to change it. Click it to select it, drag it to move it, press Delete to remove it.");
+            QString text = tr("Double-click a text to type on it (Enter confirms, Esc cancels). Click a text or an image to select it, drag it to move it, press Delete to remove it.");
             if (hasDocumentSoftMasks())
             {
                 text += QString(" <b>%1</b>").arg(tr("This document has transparency effects (shadows), which can change when the changes are applied: check the result and save it under a new name."));

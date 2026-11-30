@@ -83,6 +83,7 @@ add_library(Pdf4QtLibWidgets SHARED
     sources/pdfcertificatelisthelper.h
     sources/pdfcertificatelisthelper.cpp
     sources/pdfpagecontenteditorediteditemsettings.h sources/pdfpagecontenteditorediteditemsettings.cpp sources/pdfpagecontenteditorediteditemsettings.ui
+    sources/pdfeditedtextmarkup.h sources/pdfeditedtextmarkup.cpp
 )
 
 include(GenerateExportHeader)

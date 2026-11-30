@@ -28,8 +28,12 @@
 #include "pdfpagecontenteditortools.h"
 #include "pdfpagecontenteditorprocessor.h"
 
+#include "pdfeditedtextmarkup.h"
+
 #include <QObject>
 #include <QWidget>
+
+class QPlainTextEdit;
 #include <vector>
 #include <functional>
 
@@ -67,6 +71,7 @@ public:
     /// Writes the edited page content into the document. The user is not asked
     /// for a confirmation - the caller is responsible for it.
     virtual bool writeUnwrittenChanges() override;
+    virtual bool eventFilter(QObject* watched, QEvent* event) override;
 
     bool save();
 
@@ -172,6 +177,15 @@ private:
     /// the page content is edited and offers to apply or discard the changes.
     void updateMessageBar();
 
+    /// Starts the editing of the text directly on the page: an editor is displayed
+    /// over the text element. Returns false, if the element is not a text of the
+    /// page content, or its text cannot be edited as plain text.
+    bool startInPlaceTextEditing(pdf::PDFPageContentElement* element);
+
+    /// Finishes the editing of the text on the page
+    /// \param commit True, if the text of the element is to be changed
+    void finishInPlaceTextEditing(bool commit);
+
     /// Returns true, if a page of the document uses a soft mask (transparency
     /// effects, as shadows). Such effects are not kept, when the page is written.
     bool hasDocumentSoftMasks() const;
@@ -215,6 +229,9 @@ private:
     std::array<pdf::PDFWidgetTool*, LastTool> m_tools;
     pdf::PDFPageContentEditorWidget* m_editorWidget;
     QWidget* m_messageBar;
+    QPlainTextEdit* m_inPlaceTextEdit = nullptr;
+    pdf::PDFInteger m_inPlaceElementId = -1;
+    std::vector<pdf::PDFEditedTextMarkup::TextLine> m_inPlaceTextLines;
 
     pdf::PDFPageContentScene m_scene;
     std::map<pdf::PDFInteger, pdf::PDFEditedPageContent> m_editedPageContent;

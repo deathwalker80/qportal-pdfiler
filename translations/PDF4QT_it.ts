@@ -21959,6 +21959,16 @@ li.checked::marker { content: "\2612"; }
         <name>pdfplugin::EditorPlugin</name>
         <message>
             <location line="+0" />
+            <source>Type the new text. Enter confirms, Esc cancels.</source>
+            <translation>Scrivi il nuovo testo. Invio conferma, Esc annulla.</translation>
+        </message>
+        <message>
+            <location line="+0" />
+            <source>Double-click a text to type on it (Enter confirms, Esc cancels). Click a text or an image to select it, drag it to move it, press Delete to remove it.</source>
+            <translation>Fai doppio clic su un testo per scriverci sopra (Invio conferma, Esc annulla). Con un clic selezioni un testo o un&apos;immagine, trascinandolo lo sposti, con il tasto Canc lo elimini.</translation>
+        </message>
+        <message>
+            <location line="+0" />
             <source>This document has transparency effects (shadows), which can change when the changes are applied: check the result and save it under a new name.</source>
             <translation>Questo documento ha effetti di trasparenza (ombre) che possono cambiare quando applichi le modifiche: controlla il risultato e salvalo con un altro nome.</translation>
         </message>
