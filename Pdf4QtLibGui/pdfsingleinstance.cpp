@@ -182,7 +182,9 @@ bool PDFSingleInstance::passToRunningInstance(const QString& fileName)
     ::AllowSetForegroundWindow(ASFW_ANY);
 #endif
 
-    return sendRequest(instance, command, canonicalFileName) == "OK";
+    // The file is opened by its original name (the canonical name is for the comparison only)
+    const QString absoluteFileName = !fileName.isEmpty() ? QFileInfo(fileName).absoluteFilePath() : QString();
+    return sendRequest(instance, command, absoluteFileName) == "OK";
 }
 
 void PDFSingleInstance::listen()

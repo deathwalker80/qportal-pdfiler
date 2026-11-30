@@ -19752,6 +19752,61 @@ li.checked::marker { content: "\2612"; }
     <context>
         <name>pdfpagemaster::MainWindow</name>
         <message>
+            <location line="+0" />
+            <source>Browse...</source>
+            <translation>Sfoglia...</translation>
+        </message>
+        <message>
+            <location line="+0" />
+            <source>or</source>
+            <translation>oppure</translation>
+        </message>
+        <message>
+            <location line="+0" />
+            <source>PDF, Word, Excel, PowerPoint, images, text. Then sort the pages and save them as one PDF.</source>
+            <translation>PDF, Word, Excel, PowerPoint, immagini, testo. Poi ordina le pagine e salvale come PDF unico.</translation>
+        </message>
+        <message>
+            <location line="+0" />
+            <source>Drag the files here</source>
+            <translation>Trascina qui i file</translation>
+        </message>
+        <message>
+            <location line="+0" />
+            <source>Quality: %1</source>
+            <translation>Qualità: %1</translation>
+        </message>
+        <message>
+            <location line="+0" />
+            <source>Save as one PDF</source>
+            <translation>Salva come PDF unico</translation>
+        </message>
+        <message>
+            <location line="+0" />
+            <source>Divides the pages into more PDF documents.</source>
+            <translation>Divide le pagine in più documenti PDF.</translation>
+        </message>
+        <message>
+            <location line="+0" />
+            <source>Split...</source>
+            <translation>Dividi...</translation>
+        </message>
+        <message>
+            <location line="+0" />
+            <source>You can also drag the files into this window.</source>
+            <translation>Puoi anche trascinare i file in questa finestra.</translation>
+        </message>
+        <message>
+            <location line="+0" />
+            <source>Adds files: PDF, Word, Excel, PowerPoint, images, text.</source>
+            <translation>Aggiunge file: PDF, Word, Excel, PowerPoint, immagini, testo.</translation>
+        </message>
+        <message>
+            <location line="+0" />
+            <source>Add files...</source>
+            <translation>Aggiungi file...</translation>
+        </message>
+        <message>
             <location filename="../Pdf4QtPageMaster/mainwindow.cpp" line="-377" />
             <source>Assembling documents...</source>
             <translation>Composizione dei documenti...</translation>
@@ -21904,6 +21959,21 @@ li.checked::marker { content: "\2612"; }
         <name>pdfplugin::EditorPlugin</name>
         <message>
             <location line="+0" />
+            <source>This document has transparency effects (shadows), which can change when the changes are applied: check the result and save it under a new name.</source>
+            <translation>Questo documento ha effetti di trasparenza (ombre) che possono cambiare quando applichi le modifiche: controlla il risultato e salvalo con un altro nome.</translation>
+        </message>
+        <message>
+            <location line="+0" />
+            <source>Shows or hides the toolbox with the drawing tools, the alignment and the list of the page content.</source>
+            <translation>Mostra o nasconde il pannello con gli strumenti di disegno, l&apos;allineamento e l&apos;elenco dei contenuti della pagina.</translation>
+        </message>
+        <message>
+            <location line="+0" />
+            <source>Advanced tools</source>
+            <translation>Strumenti avanzati</translation>
+        </message>
+        <message>
+            <location line="+0" />
             <source>The changes to the page content will be lost. Do you want to continue?</source>
             <translation>Le modifiche al contenuto della pagina andranno perse. Vuoi continuare?</translation>
         </message>
@@ -23795,6 +23865,14 @@ Versione installata: %2.</translation>
             <location line="+0" />
             <source>Check for Updates</source>
             <translation>Controlla aggiornamenti</translation>
+        </message>
+    </context>
+    <context>
+        <name>pdfviewer::PDFRibbon</name>
+        <message>
+            <location line="+0" />
+            <source>More commands</source>
+            <translation>Altri comandi</translation>
         </message>
     </context>
     <context>

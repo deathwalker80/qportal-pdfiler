@@ -182,6 +182,14 @@ private slots:
     void onPreviewUpdated();
     void onWorkspaceCustomContextMenuRequested(const QPoint& point);
     void updateActions();
+
+    /// Creates the bar at the bottom of the window (the commands for adding
+    /// of the files and for creating of the documents are always visible)
+    /// and the hint displayed in the empty window (drag the files, or browse).
+    void createWorkspaceHelpers(const QList<QAction*>& qualityActions);
+
+    /// Shows the hint in the empty window, hides it, when the window has some content
+    void updateEmptyStateWidget();
     void onClearRecentTriggered();
     void onRecentSourceFileTriggered();
     void onRecentWorkspaceFileTriggered();
@@ -289,6 +297,8 @@ private:
     Qt::DropAction m_dropAction;
     bool m_isExporting = false;
     QToolButton* m_qualityButton = nullptr;
+    QToolButton* m_bottomQualityButton = nullptr;
+    QWidget* m_emptyStateWidget = nullptr;
     bool m_wasEnabledBeforeExport = true;
     bool m_isChangingExportProgressStep = false;
     bool m_hasPageGeometrySettings = false;

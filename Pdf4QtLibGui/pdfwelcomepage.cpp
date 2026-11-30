@@ -413,12 +413,13 @@ void PDFWelcomePage::onNewDocument()
 
 void PDFWelcomePage::onCreatePdf()
 {
-    startPdfTool({ "--add-files" });
+    // The tool starts with the empty window: the files are dragged into it, or selected by its Browse button
+    startPdfTool({ });
 }
 
 void PDFWelcomePage::onMergeOrSplitPdf()
 {
-    // The opened document is passed to the tool, otherwise the tool asks for the files
+    // The opened document is passed to the tool, otherwise the tool starts with the empty window
     const QString fileName = m_programController->getOriginalFileName();
     if (!fileName.isEmpty() && QFileInfo::exists(fileName))
     {
@@ -426,7 +427,7 @@ void PDFWelcomePage::onMergeOrSplitPdf()
     }
     else
     {
-        startPdfTool({ "--add-files" });
+        startPdfTool({ });
     }
 }
 

@@ -485,6 +485,8 @@ PDFRibbon::PDFRibbon(QWidget* parent) :
     m_scrollLeftButton->setAutoRaise(true);
     m_scrollLeftButton->setFocusPolicy(Qt::NoFocus);
     m_scrollLeftButton->setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Expanding);
+    m_scrollLeftButton->setFixedWidth(pdf::PDFWidgetUtils::scaleDPI_x(this, 24));
+    m_scrollLeftButton->setToolTip(tr("More commands"));
     m_scrollLeftButton->hide();
 
     m_scrollRightButton = new QToolButton(this);
@@ -493,6 +495,8 @@ PDFRibbon::PDFRibbon(QWidget* parent) :
     m_scrollRightButton->setAutoRaise(true);
     m_scrollRightButton->setFocusPolicy(Qt::NoFocus);
     m_scrollRightButton->setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Expanding);
+    m_scrollRightButton->setFixedWidth(pdf::PDFWidgetUtils::scaleDPI_x(this, 24));
+    m_scrollRightButton->setToolTip(tr("More commands"));
     m_scrollRightButton->hide();
 
     m_pages = new QStackedWidget(this);

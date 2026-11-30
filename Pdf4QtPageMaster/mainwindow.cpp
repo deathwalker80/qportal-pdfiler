@@ -82,6 +82,8 @@
 #include <QAbstractItemView>
 #include <QStatusBar>
 #include <QVBoxLayout>
+#include <QTimer>
+#include <QHBoxLayout>
 #include <QDate>
 #include <QDir>
 #include <QRegularExpression>
@@ -1121,6 +1123,12 @@ QSize MainWindow::getMaxPageImageSize() const
 
 bool MainWindow::eventFilter(QObject* watched, QEvent* event)
 {
+    if (watched == ui->documentItemsView && (event->type() == QEvent::Resize || event->type() == QEvent::Show))
+    {
+        // The hint of the empty window stays in the center of the view
+        QTimer::singleShot(0, this, &MainWindow::updateEmptyStateWidget);
+    }
+
     QAbstractItemView* dropView = getWorkspaceDropView(watched);
     if (!dropView)
     {
@@ -1370,6 +1378,8 @@ void MainWindow::createRibbon()
     saveGroup->addLargeAction(ui->actionSplit, tr("Split"), tr("Divides the pages into more PDF documents: every page, every N pages, at page numbers, by bookmarks or by size."));
     saveGroup->addSmallAction(ui->actionSeparate_to_Multiple_Documents, tr("One PDF per Item"), tr("Creates a separate PDF document from each item of the window."));
     saveGroup->addSmallAction(ui->actionSeparate_to_Multiple_Documents_Grouped, tr("One PDF per Group"), tr("Creates a separate PDF document from each group of the pages."));
+
+    createWorkspaceHelpers(qualityActions);
     updateQualityButton();
 
     // Organize
@@ -1474,6 +1484,123 @@ QMenu* MainWindow::createPopupMenu()
     return nullptr;
 }
 
+void MainWindow::createWorkspaceHelpers(const QList<QAction*>& qualityActions)
+{
+    const QPalette currentPalette = palette();
+    const QColor highlightColor = currentPalette.color(QPalette::Highlight);
+    const QColor highlightedTextColor = currentPalette.color(QPalette::HighlightedText);
+    const QColor borderColor = currentPalette.color(QPalette::Mid);
+
+    // Bar at the bottom of the window
+    QFrame* bottomBar = new QFrame(this);
+    bottomBar->setObjectName("bottomBar");
+    bottomBar->setStyleSheet(QString("QFrame#bottomBar { border-top: 1px solid %1; }"
+                                     "QFrame#bottomBar QPushButton { padding: 6px 14px; }"
+                                     "QFrame#bottomBar QPushButton#bottomBarSave { background: %2; color: %3; border: 1px solid %2; border-radius: 3px; font-weight: bold; }"
+                                     "QFrame#bottomBar QPushButton#bottomBarSave:disabled { background: transparent; color: %1; border-color: %1; }")
+                             .arg(borderColor.name(), highlightColor.name(), highlightedTextColor.name()));
+
+    auto createButton = [this, bottomBar](QAction* action, const QString& text, const QString& toolTip)
+    {
+        QPushButton* button = new QPushButton(text, bottomBar);
+        button->setToolTip(toolTip);
+        button->setFocusPolicy(Qt::NoFocus);
+        button->setEnabled(action->isEnabled());
+        connect(button, &QPushButton::clicked, action, &QAction::trigger);
+        connect(action, &QAction::changed, button, [action, button]() { button->setEnabled(action->isEnabled()); });
+        return button;
+    };
+
+    QPushButton* addFilesButton = createButton(ui->actionAddDocuments, tr("Add files..."), tr("Adds files: PDF, Word, Excel, PowerPoint, images, text."));
+    QLabel* hintLabel = new QLabel(tr("You can also drag the files into this window."), bottomBar);
+    hintLabel->setEnabled(false);
+
+    m_bottomQualityButton = new QToolButton(bottomBar);
+    m_bottomQualityButton->setPopupMode(QToolButton::InstantPopup);
+    m_bottomQualityButton->setToolButtonStyle(Qt::ToolButtonTextOnly);
+    m_bottomQualityButton->setFocusPolicy(Qt::NoFocus);
+    m_bottomQualityButton->setToolTip(tr("Quality of the images in the created PDF documents. A lower quality means a smaller file."));
+    QMenu* qualityMenu = new QMenu(m_bottomQualityButton);
+    qualityMenu->addActions(qualityActions);
+    m_bottomQualityButton->setMenu(qualityMenu);
+
+    QPushButton* splitButton = createButton(ui->actionSplit, tr("Split..."), tr("Divides the pages into more PDF documents."));
+    QPushButton* saveButton = createButton(ui->actionUnited_Document, tr("Save as one PDF"), tr("Creates one PDF document from all pages, in the order shown in the window."));
+    saveButton->setObjectName("bottomBarSave");
+
+    QHBoxLayout* bottomBarLayout = new QHBoxLayout(bottomBar);
+    const int margin = pdf::PDFWidgetUtils::scaleDPI_x(this, 8);
+    bottomBarLayout->setContentsMargins(margin, margin, margin, margin);
+    bottomBarLayout->setSpacing(margin);
+    bottomBarLayout->addWidget(addFilesButton);
+    bottomBarLayout->addWidget(hintLabel);
+    bottomBarLayout->addStretch(1);
+    bottomBarLayout->addWidget(m_bottomQualityButton);
+    bottomBarLayout->addWidget(splitButton);
+    bottomBarLayout->addWidget(saveButton);
+    ui->verticalLayout->addWidget(bottomBar);
+
+    // Hint in the empty window
+    m_emptyStateWidget = new QWidget(ui->documentItemsView);
+    m_emptyStateWidget->setObjectName("emptyState");
+
+    QLabel* emptyTitleLabel = new QLabel(tr("Drag the files here"), m_emptyStateWidget);
+    QFont titleFont = emptyTitleLabel->font();
+    titleFont.setPointSizeF(titleFont.pointSizeF() * 1.8);
+    titleFont.setBold(true);
+    emptyTitleLabel->setFont(titleFont);
+    emptyTitleLabel->setAlignment(Qt::AlignCenter);
+
+    QLabel* emptyTextLabel = new QLabel(tr("PDF, Word, Excel, PowerPoint, images, text. Then sort the pages and save them as one PDF."), m_emptyStateWidget);
+    emptyTextLabel->setAlignment(Qt::AlignCenter);
+    emptyTextLabel->setWordWrap(true);
+
+    QLabel* emptyOrLabel = new QLabel(tr("or"), m_emptyStateWidget);
+    emptyOrLabel->setAlignment(Qt::AlignCenter);
+
+    QPushButton* browseButton = new QPushButton(tr("Browse..."), m_emptyStateWidget);
+    browseButton->setObjectName("emptyStateBrowse");
+    browseButton->setStyleSheet(QString("QPushButton#emptyStateBrowse { padding: 8px 28px; background: %1; color: %2; border: 1px solid %1; border-radius: 3px; font-weight: bold; }")
+                                .arg(highlightColor.name(), highlightedTextColor.name()));
+    connect(browseButton, &QPushButton::clicked, ui->actionAddDocuments, &QAction::trigger);
+
+    QVBoxLayout* emptyStateLayout = new QVBoxLayout(m_emptyStateWidget);
+    emptyStateLayout->setSpacing(pdf::PDFWidgetUtils::scaleDPI_y(this, 12));
+    emptyStateLayout->addWidget(emptyTitleLabel);
+    emptyStateLayout->addWidget(emptyTextLabel);
+    emptyStateLayout->addWidget(emptyOrLabel);
+    emptyStateLayout->addWidget(browseButton, 0, Qt::AlignHCenter);
+
+    ui->documentItemsView->installEventFilter(this);
+    connect(m_model, &QAbstractItemModel::rowsInserted, this, &MainWindow::updateEmptyStateWidget);
+    connect(m_model, &QAbstractItemModel::rowsRemoved, this, &MainWindow::updateEmptyStateWidget);
+    connect(m_model, &QAbstractItemModel::modelReset, this, &MainWindow::updateEmptyStateWidget);
+    connect(m_model, &QAbstractItemModel::layoutChanged, this, &MainWindow::updateEmptyStateWidget);
+    updateEmptyStateWidget();
+}
+
+void MainWindow::updateEmptyStateWidget()
+{
+    if (!m_emptyStateWidget)
+    {
+        return;
+    }
+
+    const bool isEmpty = m_model->rowCount(QModelIndex()) == 0;
+    if (isEmpty)
+    {
+        // The hint is in the center of the view
+        const QSize viewSize = ui->documentItemsView->size();
+        const int width = qMin(viewSize.width() - pdf::PDFWidgetUtils::scaleDPI_x(this, 40), pdf::PDFWidgetUtils::scaleDPI_x(this, 520));
+        const int height = m_emptyStateWidget->layout()->totalHeightForWidth(qMax(width, 1));
+        const int hintHeight = qMax(height, m_emptyStateWidget->sizeHint().height());
+        m_emptyStateWidget->setGeometry((viewSize.width() - width) / 2, qMax(0, (viewSize.height() - hintHeight) / 2), qMax(width, 1), hintHeight);
+        m_emptyStateWidget->raise();
+    }
+
+    m_emptyStateWidget->setVisible(isEmpty && !ui->documentItemsView->isHidden());
+}
+
 void MainWindow::updateQualityButton()
 {
     if (!m_qualityButton)
@@ -1499,6 +1626,11 @@ void MainWindow::updateQualityButton()
     }
 
     m_qualityButton->setText(tr("Quality:\n%1").arg(name));
+
+    if (m_bottomQualityButton)
+    {
+        m_bottomQualityButton->setText(tr("Quality: %1").arg(name));
+    }
 }
 
 void MainWindow::on_actionClose_triggered()
@@ -1801,7 +1933,10 @@ void MainWindow::loadSettings()
     if (geometry.isEmpty())
     {
         QRect availableGeometry = QApplication::primaryScreen()->availableGeometry();
-        QRect windowRect(0, 0, availableGeometry.width() / 2, availableGeometry.height() / 2);
+        // The window is wide enough for the whole ribbon, if the screen allows it
+        const int width = qMin(availableGeometry.width(), qMax(availableGeometry.width() * 3 / 4, pdf::PDFWidgetUtils::scaleDPI_x(this, 1280)));
+        const int height = availableGeometry.height() * 3 / 4;
+        QRect windowRect(0, 0, width, height);
         windowRect = windowRect.translated(availableGeometry.center() - windowRect.center());
         setGeometry(windowRect);
     }

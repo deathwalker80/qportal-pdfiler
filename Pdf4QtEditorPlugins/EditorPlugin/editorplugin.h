@@ -172,6 +172,10 @@ private:
     /// the page content is edited and offers to apply or discard the changes.
     void updateMessageBar();
 
+    /// Returns true, if a page of the document uses a soft mask (transparency
+    /// effects, as shadows). Such effects are not kept, when the page is written.
+    bool hasDocumentSoftMasks() const;
+
     /// Writes the edited page content into the document and finishes the editing
     void onApplyChangesClicked();
 

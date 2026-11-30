@@ -113,16 +113,39 @@ int main(int argc, char *argv[])
     const QStringList fileNames = parser.positionalArguments();
     const bool showAddFilesDialog = parser.isSet(addFiles);
 
-    // The application is not started again without files, if it is already running
+    // The application is not started again, if it is already running: its window
+    // is brought to the front and the files are added to it
     pdfviewer::PDFSingleInstance singleInstance("pagemaster", &application);
-    if (fileNames.isEmpty() && !showAddFilesDialog && singleInstance.passToRunningInstance(QString()))
+    if (fileNames.isEmpty())
     {
-        return 0;
+        if (singleInstance.passToRunningInstance(QString()))
+        {
+            return 0;
+        }
+    }
+    else
+    {
+        QStringList remainingFileNames;
+        for (const QString& fileName : fileNames)
+        {
+            if (!singleInstance.passToRunningInstance(fileName))
+            {
+                remainingFileNames << fileName;
+            }
+        }
+
+        if (remainingFileNames.isEmpty())
+        {
+            return 0;
+        }
     }
 
     pdfpagemaster::MainWindow mainWindow(nullptr);
     mainWindow.show();
 
+    // The window accepts the files of the instances started later
+    singleInstance.setCurrentFileFunction([]() { return QString(); });
+    singleInstance.setOpenFileFunction([&mainWindow](const QString& fileName) { mainWindow.addFiles({ fileName }); });
     singleInstance.setActivateFunction([&mainWindow]() { pdfviewer::PDFSingleInstance::activateWindow(&mainWindow); });
     singleInstance.listen();
     QObject::connect(&application, &QCoreApplication::aboutToQuit, &singleInstance, &pdfviewer::PDFSingleInstance::close);

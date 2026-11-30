@@ -776,6 +776,10 @@ PDFPageContentScene::MouseEventInfo PDFPageContentScene::getMouseEventInfo(QWidg
 
         if (element->getManipulationMode(result.pagePos, threshold) != 0)
         {
+            // Elements are stored in the order, in which they are drawn. Only the topmost
+            // element under the mouse is used: the click on a text selects the text and
+            // not also the background and the frames, which are drawn below it.
+            result.hoveredElementIds.clear();
             result.hoveredElementIds.insert(element->getElementId());
         }
     }
@@ -2770,11 +2774,18 @@ void PDFPageContentElementEdited::drawPage(QPainter* painter,
         painter->translate(rect.bottomLeft());
         painter->scale(1.0, -1.0);
 
-        QRect transformedRect(0.0, 0.0, rect.width(), rect.height());
-
         QImage image = convertor.convert(imageElement->getImage());
-        painter->fillRect(transformedRect, Qt::white);
-        painter->drawImage(transformedRect, image);
+        painter->fillRect(rect, Qt::white);
+
+        if (!image.isNull())
+        {
+            // The image is drawn in its own pixel coordinates (the unit square is scaled
+            // to the size of the image). If the image is drawn into the unit rectangle,
+            // it is not painted at all, when a clip path is set (images in frames).
+            painter->setRenderHint(QPainter::SmoothPixmapTransform);
+            painter->scale(1.0 / image.width(), 1.0 / image.height());
+            painter->drawImage(QPointF(0.0, 0.0), image);
+        }
     }
 
     if (const PDFEditedPageContentElementPath* pathElement = m_element->asPath())
@@ -2802,15 +2813,26 @@ void PDFPageContentElementEdited::drawPage(QPainter* painter,
 
 uint PDFPageContentElementEdited::getManipulationMode(const QPointF& point, PDFReal snapPointDistanceThreshold) const
 {
-    Q_UNUSED(point);
-    Q_UNUSED(snapPointDistanceThreshold);
-
-    if (getBoundingBox().contains(point))
+    if (!getBoundingBox().contains(point))
     {
-        return Translate;
+        return None;
     }
 
-    return None;
+    // A path, which is not filled (a frame around an image, a line), is hit only
+    // near its outline. Otherwise the frame would take the clicks on its interior
+    // and the image (or the text) inside the frame could not be selected.
+    if (const PDFEditedPageContentElementPath* pathElement = m_element->asPath())
+    {
+        if (!pathElement->getFillPath())
+        {
+            QPainterPathStroker stroker;
+            stroker.setWidth(2.0 * snapPointDistanceThreshold + m_element->getState().getLineWidth());
+            const QPainterPath pagePath = m_element->getTransform().map(pathElement->getPath());
+            return stroker.createStroke(pagePath).contains(point) ? Translate : None;
+        }
+    }
+
+    return Translate;
 }
 
 void PDFPageContentElementEdited::performManipulation(uint mode, const QPointF& offset)

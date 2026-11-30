@@ -478,6 +478,13 @@ bool EditorPlugin::hasUnwrittenChanges() const
 
 bool EditorPlugin::writeUnwrittenChanges()
 {
+    // The first undo state is the initial state of the scene - if nothing
+    // was changed, the content of the pages is not written again
+    if (m_undoStates.size() <= 1)
+    {
+        return true;
+    }
+
     pdf::PDFTemporaryValueChange guard(&m_isSaving, true);
     return writePageContentToDocument();
 }
@@ -485,6 +492,13 @@ bool EditorPlugin::writeUnwrittenChanges()
 bool EditorPlugin::save()
 {
     pdf::PDFTemporaryValueChange guard(&m_isSaving, true);
+
+    // The first undo state is the initial state of the scene - nothing was changed,
+    // so there is nothing to write and nothing to ask
+    if (m_undoStates.size() <= 1)
+    {
+        return true;
+    }
 
     auto answer = QMessageBox::question(m_dataExchangeInterface->getMainWindow(), tr("Confirm Changes"), tr("The changes to the page content will be written to the document. Do you want to continue?"), QMessageBox::Yes | QMessageBox::No | QMessageBox::Cancel, QMessageBox::Cancel);
 
@@ -774,6 +788,13 @@ void EditorPlugin::setActive(bool active)
             }
         }
 
+        // Another tool (for example highlighting) would take the mouse clicks
+        // instead of the page content, so no tool is active when the editing starts
+        if (active && m_widget->getToolManager()->getActiveTool())
+        {
+            m_widget->getToolManager()->setActiveTool(nullptr);
+        }
+
         m_scene.setActive(active);
         if (!active)
         {
@@ -785,6 +806,9 @@ void EditorPlugin::setActive(bool active)
         {
             clearUndoRedo();
             updateDockWidget();
+
+            // The toolbox is for the advanced work, it is displayed on demand (message bar)
+            m_editorWidget->hide();
             pdf::PDFTemporaryValueChange guard(&m_isUndoRedoInProgress, true);
             updateEditedPages();
             initializeUndoRedo();
@@ -823,6 +847,7 @@ void EditorPlugin::updateMessageBar()
                                   "QFrame#editorMessageBar QLabel#editorMessageBarTitle { font-weight: bold; }"
                                   "QFrame#editorMessageBar QPushButton { color: #201f1e; background: #ffffff; border: 1px solid #8a8886; border-radius: 3px; padding: 4px 12px; }"
                                   "QFrame#editorMessageBar QPushButton:hover { background: #f3f2f1; }"
+                                  "QFrame#editorMessageBar QPushButton:checked { background: #d0d0d0; }"
                                   "QFrame#editorMessageBar QPushButton#editorMessageBarApply { color: #ffffff; background: #0b2f5b; border-color: #0b2f5b; font-weight: bold; }"
                                   "QFrame#editorMessageBar QPushButton#editorMessageBarApply:hover { background: #154a8a; }");
 
@@ -830,6 +855,7 @@ void EditorPlugin::updateMessageBar()
         titleLabel->setObjectName("editorMessageBarTitle");
 
         QLabel* textLabel = new QLabel(tr("Double-click a text or an image to change it. Click it to select it, drag it to move it, press Delete to remove it."), messageBar);
+        textLabel->setObjectName("editorMessageBarText");
         textLabel->setWordWrap(true);
 
         QPushButton* applyButton = new QPushButton(tr("Apply changes"), messageBar);
@@ -841,6 +867,19 @@ void EditorPlugin::updateMessageBar()
         discardButton->setToolTip(tr("Finish the editing, the document stays as it was."));
         discardButton->setFocusPolicy(Qt::NoFocus);
 
+        QPushButton* advancedButton = new QPushButton(tr("Advanced tools"), messageBar);
+        advancedButton->setObjectName("editorMessageBarAdvanced");
+        advancedButton->setCheckable(true);
+        advancedButton->setToolTip(tr("Shows or hides the toolbox with the drawing tools, the alignment and the list of the page content."));
+        advancedButton->setFocusPolicy(Qt::NoFocus);
+        connect(advancedButton, &QPushButton::toggled, this, [this](bool checked)
+        {
+            if (m_editorWidget)
+            {
+                m_editorWidget->setVisible(checked);
+            }
+        });
+
         QHBoxLayout* messageBarLayout = new QHBoxLayout(messageBar);
         messageBarLayout->setContentsMargins(12, 6, 12, 6);
         messageBarLayout->setSpacing(10);
@@ -848,6 +887,7 @@ void EditorPlugin::updateMessageBar()
         messageBarLayout->addWidget(textLabel, 1);
         messageBarLayout->addWidget(applyButton);
         messageBarLayout->addWidget(discardButton);
+        messageBarLayout->addWidget(advancedButton);
 
         connect(applyButton, &QPushButton::clicked, this, &EditorPlugin::onApplyChangesClicked);
         connect(discardButton, &QPushButton::clicked, this, &EditorPlugin::onDiscardChangesClicked);
@@ -856,7 +896,69 @@ void EditorPlugin::updateMessageBar()
         m_messageBar = messageBar;
     }
 
+    if (isActive)
+    {
+        if (QLabel* textLabel = m_messageBar->findChild<QLabel*>("editorMessageBarText"))
+        {
+            QString text = tr("Double-click a text or an image to change it. Click it to select it, drag it to move it, press Delete to remove it.");
+            if (hasDocumentSoftMasks())
+            {
+                text += QString(" <b>%1</b>").arg(tr("This document has transparency effects (shadows), which can change when the changes are applied: check the result and save it under a new name."));
+            }
+            textLabel->setText(text);
+        }
+    }
+
+    // The toolbox is hidden, when the editing starts
+    if (QPushButton* advancedButton = m_messageBar->findChild<QPushButton*>("editorMessageBarAdvanced"))
+    {
+        QSignalBlocker blocker(advancedButton);
+        advancedButton->setChecked(false);
+    }
+
     m_messageBar->setVisible(isActive);
+}
+
+bool EditorPlugin::hasDocumentSoftMasks() const
+{
+    if (!m_document)
+    {
+        return false;
+    }
+
+    const pdf::PDFCatalog* catalog = m_document->getCatalog();
+    const size_t pageCount = catalog->getPageCount();
+    for (size_t i = 0; i < pageCount; ++i)
+    {
+        const pdf::PDFDictionary* resources = m_document->getDictionaryFromObject(catalog->getPage(i)->getResources());
+        if (!resources)
+        {
+            continue;
+        }
+
+        const pdf::PDFDictionary* graphicStates = m_document->getDictionaryFromObject(resources->get("ExtGState"));
+        if (!graphicStates)
+        {
+            continue;
+        }
+
+        for (size_t j = 0; j < graphicStates->getCount(); ++j)
+        {
+            const pdf::PDFDictionary* graphicState = m_document->getDictionaryFromObject(graphicStates->getValue(j));
+            if (!graphicState || !graphicState->hasKey("SMask"))
+            {
+                continue;
+            }
+
+            const pdf::PDFObject& softMask = m_document->getObject(graphicState->get("SMask"));
+            if (softMask.isDictionary() || softMask.isStream())
+            {
+                return true;
+            }
+        }
+    }
+
+    return false;
 }
 
 void EditorPlugin::onApplyChangesClicked()
