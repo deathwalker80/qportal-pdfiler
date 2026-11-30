@@ -30884,6 +30884,16 @@ Vuoi eseguire l'operazione?</translation>
         <name>pdfviewer::PDFWelcomePage</name>
         <message>
             <location line="+0" />
+            <source>Please wait, the window is being opened.</source>
+            <translation>Attendi, la finestra si sta aprendo.</translation>
+        </message>
+        <message>
+            <location line="+0" />
+            <source>Opening PDF Tools...</source>
+            <translation>Apertura di Strumenti PDF...</translation>
+        </message>
+        <message>
+            <location line="+0" />
             <source>New Document...</source>
             <translation>Nuovo documento...</translation>
         </message>

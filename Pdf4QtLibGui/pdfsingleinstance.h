@@ -64,6 +64,9 @@ public:
     /// \returns True, if a running instance took over (the caller should finish)
     bool passToRunningInstance(const QString& fileName);
 
+    /// Returns true, if an instance of the application is running (and it answers)
+    bool isAnyInstanceRunning() const;
+
     /// Starts to listen to the requests of the instances started later
     void listen();
 

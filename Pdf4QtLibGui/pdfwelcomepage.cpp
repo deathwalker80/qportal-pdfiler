@@ -25,6 +25,7 @@
 #include "pdfrecentfilemanager.h"
 #include "pdfwidgetutils.h"
 #include "pdfutils.h"
+#include "pdfsingleinstance.h"
 
 #include <QDir>
 #include <QEvent>
@@ -39,6 +40,8 @@
 #include <QPushButton>
 #include <QScrollArea>
 #include <QApplication>
+#include <QTimer>
+#include <QFrame>
 
 #include "pdfdbgheap.h"
 
@@ -438,9 +441,93 @@ void PDFWelcomePage::startPdfTool(const QStringList& arguments)
     program += ".exe";
 #endif
 
+    // The tool is being started - the next clicks are ignored
+    if (m_toolStartingWidget && m_toolStartingWidget->isVisible())
+    {
+        return;
+    }
+
     if (!QFileInfo::exists(program) || !QProcess::startDetached(program, arguments))
     {
         QMessageBox::critical(m_mainWindow, tr("Error"), tr("The tool for merging and splitting of PDF documents cannot be started (%1).").arg(QDir::toNativeSeparators(program)));
+        return;
+    }
+
+    showToolStartingMessage();
+}
+
+void PDFWelcomePage::showToolStartingMessage()
+{
+    if (!m_toolStartingWidget)
+    {
+        QFrame* frame = new QFrame(m_mainWindow);
+        frame->setObjectName("toolStartingMessage");
+        frame->setStyleSheet("QFrame#toolStartingMessage { background: #0b2f5b; border: 1px solid #ffffff; border-radius: 6px; }"
+                             "QFrame#toolStartingMessage QLabel { color: #ffffff; background: transparent; }");
+
+        QLabel* titleLabel = new QLabel(tr("Opening PDF Tools..."), frame);
+        QFont titleFont = titleLabel->font();
+        titleFont.setPointSizeF(titleFont.pointSizeF() * 1.4);
+        titleFont.setBold(true);
+        titleLabel->setFont(titleFont);
+        titleLabel->setAlignment(Qt::AlignCenter);
+
+        QLabel* textLabel = new QLabel(tr("Please wait, the window is being opened."), frame);
+        textLabel->setAlignment(Qt::AlignCenter);
+
+        QVBoxLayout* frameLayout = new QVBoxLayout(frame);
+        const int margin = pdf::PDFWidgetUtils::scaleDPI_x(frame, 24);
+        frameLayout->setContentsMargins(2 * margin, margin, 2 * margin, margin);
+        frameLayout->addWidget(titleLabel);
+        frameLayout->addWidget(textLabel);
+        m_toolStartingWidget = frame;
+
+        m_toolStartingTimer = new QTimer(this);
+        m_toolStartingTimer->setInterval(400);
+        connect(m_toolStartingTimer, &QTimer::timeout, this, &PDFWelcomePage::onToolStartingTimer);
+    }
+
+    // The message is in the center of the main window
+    m_toolStartingWidget->adjustSize();
+    const QSize size = m_toolStartingWidget->size();
+    m_toolStartingWidget->move((m_mainWindow->width() - size.width()) / 2, (m_mainWindow->height() - size.height()) / 2);
+    m_toolStartingWidget->show();
+    m_toolStartingWidget->raise();
+    QApplication::setOverrideCursor(Qt::WaitCursor);
+
+    m_toolStartingTicks = 0;
+    m_toolStartingTimer->start();
+}
+
+void PDFWelcomePage::hideToolStartingMessage()
+{
+    if (m_toolStartingWidget && m_toolStartingWidget->isVisible())
+    {
+        m_toolStartingTimer->stop();
+        m_toolStartingWidget->hide();
+        QApplication::restoreOverrideCursor();
+    }
+}
+
+void PDFWelcomePage::onToolStartingTimer()
+{
+    ++m_toolStartingTicks;
+
+    // The message is displayed at least for a moment (so it can be noticed), and at most 20 seconds
+    constexpr int MIN_TICKS = 2;
+    constexpr int MAX_TICKS = 50;
+
+    if (m_toolStartingTicks >= MAX_TICKS)
+    {
+        hideToolStartingMessage();
+        return;
+    }
+
+    // The window of the tool answers, when it is displayed
+    PDFSingleInstance toolInstance("pagemaster", nullptr);
+    if (m_toolStartingTicks >= MIN_TICKS && toolInstance.isAnyInstanceRunning())
+    {
+        hideToolStartingMessage();
     }
 }
 

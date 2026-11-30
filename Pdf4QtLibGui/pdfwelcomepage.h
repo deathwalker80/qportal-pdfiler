@@ -33,6 +33,7 @@ class QLabel;
 class QMainWindow;
 class QVBoxLayout;
 class QPushButton;
+class QTimer;
 
 namespace pdfviewer
 {
@@ -80,9 +81,19 @@ private:
     /// \param arguments Arguments of the tool
     void startPdfTool(const QStringList& arguments);
 
+    /// Shows the message, that the tool is being started (the start of the tool takes
+    /// some seconds and the user would click again). The message is hidden, when the
+    /// window of the tool is displayed, or after a timeout.
+    void showToolStartingMessage();
+    void hideToolStartingMessage();
+    void onToolStartingTimer();
+
     QMainWindow* m_mainWindow;
     PDFActionManager* m_actionManager;
     PDFProgramController* m_programController;
+    QWidget* m_toolStartingWidget = nullptr;
+    QTimer* m_toolStartingTimer = nullptr;
+    int m_toolStartingTicks = 0;
     QAction* m_newDocumentAction;
     QAction* m_createPdfAction;
     QAction* m_mergePdfAction;

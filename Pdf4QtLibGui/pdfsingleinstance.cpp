@@ -187,6 +187,19 @@ bool PDFSingleInstance::passToRunningInstance(const QString& fileName)
     return sendRequest(instance, command, absoluteFileName) == "OK";
 }
 
+bool PDFSingleInstance::isAnyInstanceRunning() const
+{
+    for (int i = 0; i < MAX_INSTANCES; ++i)
+    {
+        if (!sendRequest(i, "QUERY", QString()).isEmpty())
+        {
+            return true;
+        }
+    }
+
+    return false;
+}
+
 void PDFSingleInstance::listen()
 {
     if (m_server)
