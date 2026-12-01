@@ -1399,7 +1399,7 @@ void PDFProgramController::savePageLayoutPerDocument()
     {
         QSettings settings(QSettings::IniFormat, QSettings::UserScope, QCoreApplication::organizationName(), QCoreApplication::applicationName());
         const pdf::PageLayout pageLayout = m_pdfWidget->getDrawWidgetProxy()->getPageLayout();
-        settings.beginGroup("PageLayoutPerDocumentSettings");
+        settings.beginGroup("PageLayoutChosenPerDocument");
         settings.setValue(m_fileInfo.absoluteFilePath, pdf::PDFPageLayoutUtils::convertPageLayoutToString(pageLayout));
         settings.endGroup();
     }
@@ -1937,21 +1937,25 @@ void PDFProgramController::onQueryPasswordRequest(QString* password, bool* ok)
 void PDFProgramController::onActionPageLayoutSinglePageTriggered()
 {
     setPageLayout(pdf::PageLayout::SinglePage);
+    savePageLayoutPerDocument();
 }
 
 void PDFProgramController::onActionPageLayoutContinuousTriggered()
 {
     setPageLayout(pdf::PageLayout::OneColumn);
+    savePageLayoutPerDocument();
 }
 
 void PDFProgramController::onActionPageLayoutTwoPagesTriggered()
 {
     setPageLayout(m_actionManager->getAction(PDFActionManager::PageLayoutFirstPageOnRightSide)->isChecked() ? pdf::PageLayout::TwoPagesRight : pdf::PageLayout::TwoPagesLeft);
+    savePageLayoutPerDocument();
 }
 
 void PDFProgramController::onActionPageLayoutTwoColumnsTriggered()
 {
     setPageLayout(m_actionManager->getAction(PDFActionManager::PageLayoutFirstPageOnRightSide)->isChecked() ? pdf::PageLayout::TwoColumnRight : pdf::PageLayout::TwoColumnLeft);
+    savePageLayoutPerDocument();
 }
 
 void PDFProgramController::onActionFullscreenModeTriggered(bool checked)
@@ -2525,12 +2529,20 @@ void PDFProgramController::setDocument(pdf::PDFModifiedDocument document, std::v
         const pdf::PDFCatalog* catalog = m_pdfDocument->getCatalog();
 
         QSettings settings(QSettings::IniFormat, QSettings::UserScope, QCoreApplication::organizationName(), QCoreApplication::applicationName());
-        settings.beginGroup("PageLayoutPerDocumentSettings");
-        const QString pageLayoutDefault = pdf::PDFPageLayoutUtils::convertPageLayoutToString(catalog->getPageLayout());
+        // Pages are shown one below the other by default (continuous scrolling),
+        // a single page at a time is used only if the user has chosen it for the document.
+        pdf::PageLayout documentPageLayout = catalog->getPageLayout();
+        if (documentPageLayout == pdf::PageLayout::SinglePage)
+        {
+            documentPageLayout = pdf::PageLayout::OneColumn;
+        }
+
+        settings.beginGroup("PageLayoutChosenPerDocument");
+        const QString pageLayoutDefault = pdf::PDFPageLayoutUtils::convertPageLayoutToString(documentPageLayout);
         QString pageLayoutStored = !m_fileInfo.absoluteFilePath.isEmpty() ? settings.value(m_fileInfo.absoluteFilePath, pageLayoutDefault).toString() : pageLayoutDefault;
         settings.endGroup();
 
-        const pdf::PageLayout pageLayout = pdf::PDFPageLayoutUtils::convertStringToPageLayout(pageLayoutStored, catalog->getPageLayout());
+        const pdf::PageLayout pageLayout = pdf::PDFPageLayoutUtils::convertStringToPageLayout(pageLayoutStored, documentPageLayout);
         setPageLayout(pageLayout);
         updatePageLayoutActions();
 
@@ -2562,8 +2574,6 @@ void PDFProgramController::closeDocument()
             settings.setValue(m_fileInfo.absoluteFilePath, int(pages.front()));
             settings.endGroup();
         }
-
-        savePageLayoutPerDocument();
     }
 
     m_signatures.clear();
