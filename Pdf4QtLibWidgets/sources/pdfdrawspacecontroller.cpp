@@ -30,6 +30,7 @@
 #include "pdfdrawwidget.h"
 #include "pdfwidgetannotation.h"
 #include "pdfpainterutils.h"
+#include "pdfpdfiumrenderer.h"
 #include "pdfwidgetutils.h"
 
 #include <QTimer>
@@ -506,6 +507,7 @@ void PDFDrawWidgetProxy::setDocument(const PDFModifiedDocument& document, std::v
     {
         m_cacheClearTimer->stop();
         m_scaledImageCache.clear();
+        PDFPdfiumRenderer::getInstance()->resetDocument();
         m_compiler->stop(document.hasReset() || document.hasPageContentsChanged());
         m_textLayoutCompiler->stop(document.hasReset() || document.hasPageContentsChanged());
         m_controller->setDocument(document);
@@ -818,6 +820,55 @@ QColor PDFDrawWidgetProxy::getPaperColor()
     return paperColor;
 }
 
+/// Draws the page by the compatible display engine (PDFium). Returns false, if the page was not drawn.
+static bool drawPageCompatible(QPainter* painter,
+                               const PDFDocument* document,
+                               PDFInteger pageIndex,
+                               const QTransform& pagePointToLogicalMatrix,
+                               const QRect& placedRect,
+                               const QRect& rect,
+                               const QTransform& baseMatrix,
+                               const QColor& paperColor)
+{
+    if (baseMatrix.type() > QTransform::TxScale)
+    {
+        return false;
+    }
+
+    const qreal devicePixelRatio = painter->device() ? painter->device()->devicePixelRatioF() : 1.0;
+    const QRectF pageRect = baseMatrix.mapRect(QRectF(placedRect));
+    const QRectF visibleRect = baseMatrix.mapRect(QRectF(placedRect.intersected(rect)));
+
+    // The whole page is rendered (scrolling uses the same image), a very large page
+    // (big zoom) only in its visible part
+    QRectF renderRect = pageRect;
+    if (renderRect.width() * renderRect.height() * devicePixelRatio * devicePixelRatio > 16.0e6)
+    {
+        renderRect = visibleRect;
+    }
+
+    const QRect pixelRect = QRectF(renderRect.topLeft() * devicePixelRatio, renderRect.size() * devicePixelRatio).toAlignedRect();
+    if (pixelRect.isEmpty())
+    {
+        return false;
+    }
+
+    const QTransform pagePointToPixel = pagePointToLogicalMatrix * baseMatrix * QTransform::fromScale(devicePixelRatio, devicePixelRatio) * QTransform::fromTranslate(-pixelRect.left(), -pixelRect.top());
+    QImage image = PDFPdfiumRenderer::getInstance()->render(document, pageIndex, pagePointToPixel, pixelRect.size(), paperColor);
+    if (image.isNull())
+    {
+        return false;
+    }
+
+    image.setDevicePixelRatio(devicePixelRatio);
+
+    painter->save();
+    painter->setWorldTransform(QTransform());
+    painter->drawImage(QPointF(pixelRect.left() / devicePixelRatio, pixelRect.top() / devicePixelRatio), image);
+    painter->restore();
+    return true;
+}
+
 void PDFDrawWidgetProxy::drawPages(QPainter* painter, QRect rect, PDFRenderer::Features features)
 {
     const bool darkScheme = PDFWidgetUtils::isDarkTheme();
@@ -873,7 +924,22 @@ void PDFDrawWidgetProxy::drawPages(QPainter* painter, QRect rect, PDFRenderer::F
                     isPageContentDrawSuppressed = isPageContentDrawSuppressed || drawInterface->isPageContentDrawSuppressed();
                 }
 
-                if (isCompiledPageValid && !isPageContentDrawSuppressed)
+                // Pages, which the internal engine displays with errors, are displayed
+                // by the compatible engine (PDFium), when it is available. The colors
+                // adjusted by the settings are displayed only by the internal engine.
+                constexpr PDFRenderer::Features colorAdjustFeatures = PDFRenderer::Features(PDFRenderer::ColorAdjust_Invert | PDFRenderer::ColorAdjust_Grayscale |
+                                                                                            PDFRenderer::ColorAdjust_HighContrast | PDFRenderer::ColorAdjust_Bitonal |
+                                                                                            PDFRenderer::ColorAdjust_CustomColors);
+                bool isPageDrawnCompatible = false;
+                if (!isPageContentDrawSuppressed && !(features & colorAdjustFeatures) &&
+                    PDFPdfiumRenderer::getInstance()->isPageUsed(isCompiledPageValid ? compiledPage->getErrors() : QList<PDFRenderError>()) &&
+                    (isCompiledPageValid || PDFPdfiumRenderer::getMode() == PDFPdfiumRenderer::Mode::Always))
+                {
+                    isPageDrawnCompatible = drawPageCompatible(painter, m_controller->getDocument(), item.pageIndex, QTransform(createPagePointToDevicePointMatrix(page, placedRect)),
+                                                               placedRect, rect, baseMatrix, paperColor);
+                }
+
+                if (isCompiledPageValid && !isPageContentDrawSuppressed && !isPageDrawnCompatible)
                 {
                     compiledPage->draw(painter, page->getCropBox(), matrix, features, groupInfo.transparency, &m_scaledImageCache);
                 }

@@ -61,6 +61,7 @@
 #include "pdfactioncombobox.h"
 #include "pdffullscreenwidget.h"
 #include "pdfpagegeometry.h"
+#include "pdfqpdftools.h"
 
 #include <QMenu>
 #include <QPrinter>
@@ -78,6 +79,9 @@
 #include <QXmlStreamWriter>
 #include <QMenuBar>
 #include <QComboBox>
+#include <QBuffer>
+#include <QLocale>
+#include <QTimer>
 
 #include "pdfdbgheap.h"
 
@@ -2337,6 +2341,182 @@ void PDFProgramController::newDocument()
     updateActionsAvailability();
 }
 
+void PDFProgramController::compressDocument()
+{
+    if (!m_pdfDocument)
+    {
+        QMessageBox::information(m_mainWindow, tr("Compress File"), tr("Open a document first."));
+        return;
+    }
+
+    const bool hasSavedFile = !m_fileInfo.originalFileName.isEmpty() && QFile::exists(m_fileInfo.originalFileName) &&
+                              (!m_undoRedoManager || m_undoRedoManager->isCurrentSaved());
+
+    QApplication::setOverrideCursor(Qt::WaitCursor);
+
+    // The saved file is compressed as it is, a changed document is written first
+    QByteArray data;
+    if (hasSavedFile)
+    {
+        QFile file(m_fileInfo.originalFileName);
+        if (file.open(QFile::ReadOnly))
+        {
+            data = file.readAll();
+            file.close();
+        }
+    }
+
+    if (data.isEmpty())
+    {
+        QBuffer buffer(&data);
+        buffer.open(QBuffer::WriteOnly);
+        pdf::PDFDocumentWriter writer(nullptr);
+        pdf::PDFOperationResult writeResult = writer.write(&buffer, m_pdfDocument.data());
+        buffer.close();
+
+        if (!writeResult)
+        {
+            QApplication::restoreOverrideCursor();
+            QMessageBox::critical(m_mainWindow, tr("Compress File"), tr("The document cannot be compressed: %1").arg(writeResult.getErrorMessage()));
+            return;
+        }
+    }
+
+    PDFQpdfTools::Result result = PDFQpdfTools::process(PDFQpdfTools::Operation::Compress, data, m_fileInfo.fileName);
+    QApplication::restoreOverrideCursor();
+
+    if (!result.success)
+    {
+        QMessageBox::critical(m_mainWindow, tr("Compress File"), tr("The document cannot be compressed: %1").arg(result.errorMessage));
+        return;
+    }
+
+    QLocale locale;
+    if (result.data.size() >= data.size() * 98 / 100)
+    {
+        QMessageBox::information(m_mainWindow, tr("Compress File"), tr("The file is already compact (%1): a compressed copy would not be smaller. No file was created.").arg(locale.formattedDataSize(data.size(), 1, QLocale::DataSizeTraditionalFormat)));
+        return;
+    }
+
+    // The compressed copy is saved next to the original file
+    QString directory = QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation);
+    QString baseName = m_fileInfo.fileName;
+    if (!m_fileInfo.originalFileName.isEmpty())
+    {
+        QFileInfo fileInfo(m_fileInfo.originalFileName);
+        directory = fileInfo.absolutePath();
+        baseName = fileInfo.completeBaseName();
+    }
+
+    const QString proposedFileName = QDir(directory).filePath(tr("%1_compressed").arg(baseName) + ".pdf");
+    QString fileName = QFileDialog::getSaveFileName(m_mainWindow, tr("Save the Compressed File"), proposedFileName, tr("Portable Document (*.pdf);;All files (*.*)"));
+    if (fileName.isEmpty())
+    {
+        return;
+    }
+
+    if (QFileInfo(fileName).suffix().isEmpty())
+    {
+        fileName += ".pdf";
+    }
+
+    QFile file(fileName);
+    if (!file.open(QFile::WriteOnly | QFile::Truncate) || file.write(result.data) != result.data.size())
+    {
+        QMessageBox::critical(m_mainWindow, tr("Compress File"), tr("The file '%1' cannot be written.").arg(QDir::toNativeSeparators(fileName)));
+        return;
+    }
+    file.close();
+
+    const int savedPercent = qRound(100.0 * double(data.size() - result.data.size()) / double(data.size()));
+    const QString message = tr("The compressed file was saved:\n%1\n\nSize: from %2 to %3 (%4% smaller).\n\nDo you want to open the compressed file?")
+                                .arg(QDir::toNativeSeparators(fileName), locale.formattedDataSize(data.size(), 1, QLocale::DataSizeTraditionalFormat), locale.formattedDataSize(result.data.size(), 1, QLocale::DataSizeTraditionalFormat))
+                                .arg(savedPercent);
+    if (QMessageBox::question(m_mainWindow, tr("Compress File"), message, QMessageBox::Yes | QMessageBox::No, QMessageBox::No) == QMessageBox::Yes &&
+        askForSaveDocumentBeforeClose())
+    {
+        openDocument(fileName);
+    }
+}
+
+void PDFProgramController::repairFile(const QString& fileName)
+{
+    QString inputFileName = fileName;
+    if (inputFileName.isEmpty())
+    {
+        const QString directory = !m_fileInfo.originalFileName.isEmpty() ? QFileInfo(m_fileInfo.originalFileName).absolutePath() : m_settings->getDirectory();
+        inputFileName = QFileDialog::getOpenFileName(m_mainWindow, tr("Select the File to Repair"), directory, tr("Portable Document (*.pdf);;All files (*.*)"));
+        if (inputFileName.isEmpty())
+        {
+            return;
+        }
+    }
+
+    QFile inputFile(inputFileName);
+    if (!inputFile.open(QFile::ReadOnly))
+    {
+        QMessageBox::critical(m_mainWindow, tr("Repair PDF"), tr("The file '%1' cannot be read.").arg(QDir::toNativeSeparators(inputFileName)));
+        return;
+    }
+    const QByteArray data = inputFile.readAll();
+    inputFile.close();
+
+    QApplication::setOverrideCursor(Qt::WaitCursor);
+    const QFileInfo inputFileInfo(inputFileName);
+    PDFQpdfTools::Result result = PDFQpdfTools::process(PDFQpdfTools::Operation::Repair, data, inputFileInfo.fileName());
+    QApplication::restoreOverrideCursor();
+
+    if (!result.success)
+    {
+        QMessageBox::critical(m_mainWindow, tr("Repair PDF"), tr("The file cannot be repaired: %1").arg(result.errorMessage));
+        return;
+    }
+
+    // The repaired copy is saved next to the file, or into the documents, when the folder cannot be written
+    QString directory = inputFileInfo.absolutePath();
+    if (!QFileInfo(directory).isWritable())
+    {
+        directory = QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation);
+    }
+
+    const QString proposedFileName = QDir(directory).filePath(tr("%1_repaired").arg(inputFileInfo.completeBaseName()) + ".pdf");
+    QString outputFileName = QFileDialog::getSaveFileName(m_mainWindow, tr("Save the Repaired File"), proposedFileName, tr("Portable Document (*.pdf);;All files (*.*)"));
+    if (outputFileName.isEmpty())
+    {
+        return;
+    }
+
+    if (QFileInfo(outputFileName).suffix().isEmpty())
+    {
+        outputFileName += ".pdf";
+    }
+
+    QFile outputFile(outputFileName);
+    if (!outputFile.open(QFile::WriteOnly | QFile::Truncate) || outputFile.write(result.data) != result.data.size())
+    {
+        QMessageBox::critical(m_mainWindow, tr("Repair PDF"), tr("The file '%1' cannot be written.").arg(QDir::toNativeSeparators(outputFileName)));
+        return;
+    }
+    outputFile.close();
+
+    QString message;
+    if (result.warnings.isEmpty())
+    {
+        message = tr("No damage was found in the file. A new copy of the file was written:\n%1").arg(QDir::toNativeSeparators(outputFileName));
+    }
+    else
+    {
+        message = tr("Problems repaired: %1.\nThe repaired file was saved:\n%2").arg(result.warnings.size()).arg(QDir::toNativeSeparators(outputFileName));
+    }
+    message += QString("\n\n") + tr("Do you want to open the repaired file?");
+
+    if (QMessageBox::question(m_mainWindow, tr("Repair PDF"), message, QMessageBox::Yes | QMessageBox::No, QMessageBox::Yes) == QMessageBox::Yes &&
+        askForSaveDocumentBeforeClose())
+    {
+        openDocument(outputFileName);
+    }
+}
+
 void PDFProgramController::onDocumentReadingFinished()
 {
     QApplication::restoreOverrideCursor();
@@ -2407,7 +2587,20 @@ void PDFProgramController::onDocumentReadingFinished()
 
         case pdf::PDFDocumentReader::Result::Failed:
         {
-            QMessageBox::critical(m_mainWindow, QApplication::applicationDisplayName(), tr("Document read error: %1").arg(result.errorMessage));
+            // A damaged file can be repaired by the qpdf library (a repaired copy is created)
+            const QString failedFileName = m_fileInfo.originalFileName;
+            if (PDFQpdfTools::isAvailable() && QFile::exists(failedFileName))
+            {
+                const QString message = tr("The document cannot be opened: %1\n\nThe file may be damaged. Do you want to try to repair it? A repaired copy of the file is created, the original file is not changed.").arg(result.errorMessage);
+                if (QMessageBox::question(m_mainWindow, QApplication::applicationDisplayName(), message, QMessageBox::Yes | QMessageBox::No, QMessageBox::Yes) == QMessageBox::Yes)
+                {
+                    QTimer::singleShot(0, this, [this, failedFileName]() { repairFile(failedFileName); });
+                }
+            }
+            else
+            {
+                QMessageBox::critical(m_mainWindow, QApplication::applicationDisplayName(), tr("Document read error: %1").arg(result.errorMessage));
+            }
             break;
         }
 

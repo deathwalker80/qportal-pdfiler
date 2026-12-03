@@ -144,10 +144,23 @@ jobs:
           echo "VSCMD_ARG_TGT_ARCH=$arch" >> $env:GITHUB_ENV
           echo "MSVC_REDISTRIBUTABLES_PATH=$($redistDir.FullName)" >> $env:GITHUB_ENV
 
+      - name: 'PDFium: Download'
+        # Prebuilt PDFium (pdfium-binaries, MIT; PDFium BSD-3-Clause/Apache-2.0) for the compatible display
+        # of the pages. The version and the checksum are pinned.
+        run: |
+          url="https://github.com/bblanchon/pdfium-binaries/releases/download/chromium/8193/pdfium-win-x64.tgz"
+          curl -sSfL -o pdfium-win-x64.tgz "$url"
+          echo "7af887b8d1644395b5b2f536c67e58c8901e6cd5d3ae78b6d1aa94e6cb92017f  pdfium-win-x64.tgz" | sha256sum -c -
+          mkdir -p pdfium
+          tar xzf pdfium-win-x64.tgz -C pdfium
+          test -f pdfium/bin/pdfium.dll
+          test -f pdfium/include/fpdfview.h
+          echo "PDFIUM_DIR=$(cygpath -m "$GITHUB_WORKSPACE")/pdfium" >> "$GITHUB_ENV"
+
       - name: Build project
         working-directory: pdf4qt
         run: |
-          cmake -B build -S . -DCMAKE_BUILD_TYPE=Release -DCMAKE_TOOLCHAIN_FILE="$VCPKG_ROOT/scripts/buildsystems/vcpkg.cmake" -DVCPKG_TARGET_TRIPLET=$VCPKG_TRIPLET -DVCPKG_HOST_TRIPLET=$VCPKG_TRIPLET -DVCPKG_INSTALLED_DIR="$VCPKG_INSTALLED_DIR" -DVCPKG_MANIFEST_INSTALL=OFF -DPDF4QT_INSTALL_QT_DEPENDENCIES=ON -DPDF4QT_INSTALL_DEPENDENCIES=ON -DPDF4QT_QT_ROOT="$QT_ROOT_DIR" -DPDF4QT_INSTALL_MSVC_REDISTRIBUTABLE=ON -DPDF4QT_INSTALL_PREPARE_WIX_INSTALLER=ON -DPDF4QT_INSTALL_TO_USR=ON -DPDF4QT_OCR_REQUIRED=ON -DPDF4QT_BUILD_TESTS=OFF
+          cmake -B build -S . -DCMAKE_BUILD_TYPE=Release -DCMAKE_TOOLCHAIN_FILE="$VCPKG_ROOT/scripts/buildsystems/vcpkg.cmake" -DVCPKG_TARGET_TRIPLET=$VCPKG_TRIPLET -DVCPKG_HOST_TRIPLET=$VCPKG_TRIPLET -DVCPKG_INSTALLED_DIR="$VCPKG_INSTALLED_DIR" -DVCPKG_MANIFEST_INSTALL=OFF -DPDF4QT_INSTALL_QT_DEPENDENCIES=ON -DPDF4QT_INSTALL_DEPENDENCIES=ON -DPDF4QT_QT_ROOT="$QT_ROOT_DIR" -DPDF4QT_INSTALL_MSVC_REDISTRIBUTABLE=ON -DPDF4QT_INSTALL_PREPARE_WIX_INSTALLER=ON -DPDF4QT_INSTALL_TO_USR=ON -DPDF4QT_OCR_REQUIRED=ON -DPDF4QT_QPDF_REQUIRED=ON -DPDF4QT_PDFIUM_DIR="$PDFIUM_DIR" -DPDF4QT_BUILD_TESTS=OFF
           cmake --build build --target release_translations --config Release -j6
           cmake --build build --config Release -j6
           cmake --install build --config Release
@@ -167,6 +180,10 @@ jobs:
             }
           }
           if (-not (Test-Path "$bin\tls\qschannelbackend.dll")) { Write-Error "TLS backend of Qt missing"; exit 1 }
+          if (-not (Test-Path "$bin\pdfium.dll")) { Write-Error "PDFium (compatible display) missing"; exit 1 }
+          if (-not (Get-ChildItem "$bin\qpdf*.dll")) { Write-Error "qpdf (repair and compression) missing"; exit 1 }
+          if (-not (Test-Path "$bin\licenses\qpdf_LICENSE.txt")) { Write-Error "License text of qpdf missing"; exit 1 }
+          if (-not (Test-Path "$bin\licenses\pdfium\pdfium.txt")) { Write-Error "License text of PDFium missing"; exit 1 }
           if (-not (Test-Path "$bin\translations\PDF4QT_it.qm")) { Write-Error "Italian translation PDF4QT_it.qm missing"; exit 1 }
           $qm = (Get-Item "$bin\translations\PDF4QT_it.qm").Length
           Write-Host "PDF4QT_it.qm: $qm bytes"

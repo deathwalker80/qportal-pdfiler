@@ -31,6 +31,8 @@
 
 #include "pdfutils.h"
 #include "pdfwidgetutils.h"
+#include "pdfqpdftools.h"
+#include "pdfpdfiumrenderer.h"
 #include "pdfdbgheap.h"
 
 #include <QDir>
@@ -122,6 +124,30 @@ PDFAboutDialog::PDFAboutDialog(QWidget* parent) :
         }
     }
 #endif
+
+    // Libraries added by Q-Portal PDFiler, the license texts are installed next to the application
+    const QString applicationLicenseDirectory = QCoreApplication::applicationDirPath() + QStringLiteral("/licenses");
+    if (PDFQpdfTools::isAvailable())
+    {
+        pdf::PDFDependentLibraryInfo qpdfInfo;
+        qpdfInfo.library = QStringLiteral("qpdf");
+        qpdfInfo.version = PDFQpdfTools::getVersion();
+        qpdfInfo.license = QStringLiteral("Apache-2.0");
+        qpdfInfo.url = QStringLiteral("https://github.com/qpdf/qpdf");
+        infos.push_back(qpdfInfo);
+        licenseFiles.push_back(applicationLicenseDirectory + QStringLiteral("/qpdf_LICENSE.txt"));
+    }
+
+    if (pdf::PDFPdfiumRenderer::getInstance()->isAvailable())
+    {
+        pdf::PDFDependentLibraryInfo pdfiumInfo;
+        pdfiumInfo.library = QStringLiteral("PDFium");
+        pdfiumInfo.version = pdf::PDFPdfiumRenderer::getInstance()->getVersion();
+        pdfiumInfo.license = QStringLiteral("BSD-3-Clause, Apache-2.0");
+        pdfiumInfo.url = QStringLiteral("https://pdfium.googlesource.com/pdfium/");
+        infos.push_back(pdfiumInfo);
+        licenseFiles.push_back(applicationLicenseDirectory + QStringLiteral("/pdfium/pdfium.txt"));
+    }
 
     Q_ASSERT(infos.size() == licenseFiles.size());
 

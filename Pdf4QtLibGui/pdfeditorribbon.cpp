@@ -28,6 +28,8 @@
 #include "pdfwidgetutils.h"
 #include "pdfpagecontenteditorwidget.h"
 #include "pdfutils.h"
+#include "pdfqpdftools.h"
+#include "pdfpdfiumrenderer.h"
 
 #include <QMenu>
 #include <QLabel>
@@ -525,9 +527,30 @@ void PDFEditorRibbon::createToolsPage()
     ocrGroup->addSmallAction(getAction(PDFActionManager::ManageOCRLanguages), tr("OCR Languages"), tr("Shows the languages available for the recognition of the text and adds new ones."));
 
     PDFRibbonGroup* optimizeGroup = page->addGroup(tr("Reduce Size"));
-    optimizeGroup->addLargeAction(getAction(PDFActionManager::Optimize), tr("Optimize"), tr("Reduces the size of the document file, the content stays the same."));
+    if (PDFQpdfTools::isAvailable())
+    {
+        QAction* compressAction = new QAction(getIcon(":/resources/compress-file.svg"), tr("Compress File"), this);
+        compressAction->setObjectName("actionCompressFile");
+        connect(compressAction, &QAction::triggered, m_programController, &PDFProgramController::compressDocument);
+        optimizeGroup->addLargeAction(compressAction, tr("Compress File"), tr("Saves a smaller copy of the document into a new file: the internal structure of the file is compressed, the pages, the texts and the images stay the same. The original file is not changed."));
+        optimizeGroup->addSmallAction(getAction(PDFActionManager::Optimize), tr("Optimize"), tr("Reduces the size of the document file, the content stays the same."));
+    }
+    else
+    {
+        optimizeGroup->addLargeAction(getAction(PDFActionManager::Optimize), tr("Optimize"), tr("Reduces the size of the document file, the content stays the same."));
+    }
     optimizeGroup->addSmallAction(getAction(PDFActionManager::OptimizeImages), tr("Optimize Images"), tr("Reduces the size of the images of the document (resolution and compression)."));
     optimizeGroup->addSmallAction(getAction(PDFActionManager::CreateBitonalDocument), tr("Black and White"), tr("Converts the pages into black and white, the file becomes much smaller (suitable for scanned documents)."));
+
+    if (PDFQpdfTools::isAvailable())
+    {
+        QAction* repairAction = new QAction(getIcon(":/resources/repair-file.svg"), tr("Repair PDF"), this);
+        repairAction->setObjectName("actionRepairFile");
+        connect(repairAction, &QAction::triggered, m_programController, [this]() { m_programController->repairFile(QString()); });
+
+        PDFRibbonGroup* repairGroup = page->addGroup(tr("Repair"));
+        repairGroup->addLargeAction(repairAction, tr("Repair PDF"), tr("Repairs a damaged PDF file, which cannot be opened or is displayed wrongly: the structure of the file is rebuilt and a repaired copy is saved into a new file. The original file is not changed."));
+    }
 
     PDFRibbonGroup* protectGroup = page->addGroup(tr("Protection"));
     protectGroup->addLargeAction(getAction(PDFActionManager::Encryption), tr("Protect Document"), tr("Protects the document by a password and sets the permissions (printing, copying, changes)."));
@@ -590,6 +613,29 @@ void PDFEditorRibbon::createViewPage()
     showGroup->addLargeAction(m_sidebarAction, tr("Sidebar"), tr("Shows the sidebar with the outline, thumbnails of the pages, bookmarks, attachments and notes."), getIcon(":/resources/sidebar-visibility.svg"));
     showGroup->addLargeAction(getAction(PDFActionManager::FullscreenMode), tr("Full Screen"), tr("Shows the document on the whole screen. Press Esc to return."), getIcon(":/resources/fullscreen.svg"));
     showGroup->addSmallAction(getAction(PDFActionManager::RenderOptionDisplayAnnotations), tr("Comments"), tr("Shows or hides the comments, notes and highlights of the pages."));
+
+    // Compatible display of the pages by the engine of Google Chrome (PDFium)
+    if (pdf::PDFPdfiumRenderer::getInstance()->isAvailable())
+    {
+        QAction* compatibleDisplayAction = new QAction(getIcon(":/resources/compatible-display.svg"), tr("Compatible Display"), this);
+        compatibleDisplayAction->setObjectName("actionCompatibleDisplay");
+        compatibleDisplayAction->setCheckable(true);
+        compatibleDisplayAction->setChecked(pdf::PDFPdfiumRenderer::getMode() == pdf::PDFPdfiumRenderer::Mode::Always);
+        connect(compatibleDisplayAction, &QAction::toggled, this, [this](bool checked)
+        {
+            pdf::PDFPdfiumRenderer::setMode(checked ? pdf::PDFPdfiumRenderer::Mode::Always : pdf::PDFPdfiumRenderer::Mode::Automatic);
+            if (QWidget* centralWidget = m_mainWindow->centralWidget())
+            {
+                centralWidget->update();
+                const QList<QWidget*> widgets = centralWidget->findChildren<QWidget*>();
+                for (QWidget* widget : widgets)
+                {
+                    widget->update();
+                }
+            }
+        });
+        showGroup->addSmallAction(compatibleDisplayAction, tr("Compatible Display"), tr("Displays all the pages by the display engine of Google Chrome (PDFium). Turn it on, when a page is not displayed correctly. The pages, which cannot be displayed correctly, use it automatically."));
+    }
     showGroup->addSmallMenu(getIcon(":/resources/rendering.svg"), tr("Display Quality"), tr("Settings of the quality of the display of the pages (smoothing of the text and of the images)."),
                             { getAction(PDFActionManager::RenderOptionAntialiasing), getAction(PDFActionManager::RenderOptionTextAntialiasing),
                               getAction(PDFActionManager::RenderOptionSmoothPictures), getAction(PDFActionManager::RenderOptionIgnoreOptionalContentSettings),

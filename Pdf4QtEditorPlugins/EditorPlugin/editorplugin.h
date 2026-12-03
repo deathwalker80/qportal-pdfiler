@@ -29,12 +29,14 @@
 #include "pdfpagecontenteditorprocessor.h"
 
 #include "pdfeditedtextmarkup.h"
+#include "editorparagraph.h"
 
 #include <QObject>
 #include <QWidget>
 
 class QPlainTextEdit;
 #include <vector>
+#include <memory>
 #include <functional>
 
 namespace pdf
@@ -186,6 +188,16 @@ private:
     /// \param commit True, if the text of the element is to be changed
     void finishInPlaceTextEditing(bool commit);
 
+    /// Starts the editing of the whole paragraph of the text element directly
+    /// on the page. Returns false, if the element is not a part of a paragraph,
+    /// which can be laid out again (then a single element is edited).
+    bool startParagraphEditing(pdf::PDFPageContentElement* element);
+
+    /// Writes the new text of the paragraph: the text is laid out into the lines
+    /// of the original width, the unchanged words keep their look.
+    /// \returns False, if the paragraph cannot be written
+    bool applyParagraphText(const EditorParagraph& paragraph, const QString& text);
+
     /// Returns true, if a page of the document uses a soft mask (transparency
     /// effects, as shadows). Such effects are not kept, when the page is written.
     bool hasDocumentSoftMasks() const;
@@ -232,6 +244,7 @@ private:
     QPlainTextEdit* m_inPlaceTextEdit = nullptr;
     pdf::PDFInteger m_inPlaceElementId = -1;
     std::vector<pdf::PDFEditedTextMarkup::TextLine> m_inPlaceTextLines;
+    std::unique_ptr<EditorParagraph> m_inPlaceParagraph;
 
     pdf::PDFPageContentScene m_scene;
     std::map<pdf::PDFInteger, pdf::PDFEditedPageContent> m_editedPageContent;

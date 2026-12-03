@@ -22,6 +22,7 @@
 
 add_library(EditorPlugin SHARED
     editorplugin.cpp
+    editorparagraph.cpp
     icons.qrc
 )
 

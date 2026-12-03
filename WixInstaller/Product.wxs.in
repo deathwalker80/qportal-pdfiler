@@ -268,6 +268,10 @@
 <?if $(var.PDF4QT_ENABLE_OCR) = 1 ?>
 ${PDF4QT_WIX_OCR_COMPONENTS}<?endif?>
 
+      <!-- Q-Portal PDFiler: qpdf (repair and compression of the files), PDFium (compatible display)
+           and their license texts, generated at configure time by WixInstaller/CMakeLists.txt -->
+${PDF4QT_WIX_EXTRA_COMPONENTS}
+
     </ComponentGroup>
   </Fragment>
 
@@ -376,6 +380,9 @@ ${PDF4QT_WIX_OCR_COMPONENTS}<?endif?>
   <!-- Directories of the OCR data, generated with the OCR components -->
 <?if $(var.PDF4QT_ENABLE_OCR) = 1 ?>
 ${PDF4QT_WIX_OCR_DIRECTORIES}<?endif?>
+
+  <!-- Directories of the license texts of qpdf and PDFium -->
+${PDF4QT_WIX_EXTRA_DIRECTORIES}
 
   <Fragment>
     <DirectoryRef Id="INSTALLFOLDER">

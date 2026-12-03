@@ -48,6 +48,16 @@
 #include <QPlainTextEdit>
 #include <QKeyEvent>
 #include <QFontMetrics>
+#include <QFontMetricsF>
+#include <QApplication>
+#include <QTextDocument>
+#include <QAbstractTextDocumentLayout>
+#include <QRegularExpression>
+#include <QScopeGuard>
+#include <QTimer>
+
+#include <set>
+#include <cmath>
 
 namespace pdfplugin
 {
@@ -712,6 +722,12 @@ bool EditorPlugin::startInPlaceTextEditing(pdf::PDFPageContentElement* element)
         return false;
     }
 
+    // Lines of a paragraph are edited together, the text is laid out again
+    if (startParagraphEditing(element))
+    {
+        return true;
+    }
+
     std::vector<pdf::PDFEditedTextMarkup::TextLine> lines;
     if (!pdf::PDFEditedTextMarkup::parse(textElement->getItemsAsText(), lines) || lines.empty())
     {
@@ -809,6 +825,7 @@ void EditorPlugin::finishInPlaceTextEditing(bool commit)
     const QString text = textEdit->toPlainText();
     const pdf::PDFInteger elementId = m_inPlaceElementId;
     const std::vector<pdf::PDFEditedTextMarkup::TextLine> lines = std::move(m_inPlaceTextLines);
+    std::unique_ptr<EditorParagraph> paragraph = std::move(m_inPlaceParagraph);
     m_inPlaceElementId = -1;
     m_inPlaceTextLines.clear();
 
@@ -816,6 +833,25 @@ void EditorPlugin::finishInPlaceTextEditing(bool commit)
     textEdit->hide();
     textEdit->deleteLater();
     m_widget->getDrawWidget()->getWidget()->setFocus();
+
+    if (paragraph)
+    {
+        // The paragraph is written only, when its words were changed (the line
+        // breaks made by the layout of the editor are not changes)
+        const QStringList newWords = text.split(QRegularExpression("\\s+"), Qt::SkipEmptyParts);
+        const QStringList originalWords = paragraph->getPlainText().split(QChar(' '), Qt::SkipEmptyParts);
+
+        if (!commit || !m_scene.isActive() || (newWords == originalWords && !text.contains(QChar('\n'))))
+        {
+            return;
+        }
+
+        if (!applyParagraphText(*paragraph, text))
+        {
+            QMessageBox::warning(m_dataExchangeInterface->getMainWindow(), tr("Edit Text"), tr("The new text of the paragraph cannot be written into the page. The page was not changed."));
+        }
+        return;
+    }
 
     if (!commit || !m_scene.isActive() || text == pdf::PDFEditedTextMarkup::getPlainText(lines))
     {
@@ -844,6 +880,357 @@ void EditorPlugin::finishInPlaceTextEditing(bool commit)
 
     m_scene.replaceElement(clonedElement.release());
     updateGraphics();
+}
+
+bool EditorPlugin::startParagraphEditing(pdf::PDFPageContentElement* element)
+{
+    const std::map<pdf::PDFInteger, std::vector<const pdf::PDFPageContentElement*>> elementsByPage = m_scene.getElementsByPage();
+    const auto pageElementsIterator = elementsByPage.find(element->getPageIndex());
+    if (pageElementsIterator == elementsByPage.cend())
+    {
+        return false;
+    }
+
+    std::unique_ptr<EditorParagraph> paragraph = std::make_unique<EditorParagraph>();
+    if (!paragraph->build(element, pageElementsIterator->second))
+    {
+        return false;
+    }
+
+    // A single element alone is edited by the simple editor (it keeps all its codes)
+    if (paragraph->isSingleLine() && paragraph->getLines().front().segments.size() == 1)
+    {
+        return false;
+    }
+
+    const pdf::PDFWidgetSnapshot snapshot = m_widget->getDrawWidgetProxy()->getSnapshot();
+    const pdf::PDFWidgetSnapshot::SnapshotItem* pageSnapshot = snapshot.getPageSnapshot(element->getPageIndex());
+    if (!pageSnapshot)
+    {
+        return false;
+    }
+
+    QWidget* drawWidget = m_widget->getDrawWidget()->getWidget();
+    const QRectF paragraphRect = pageSnapshot->pageToDeviceMatrix.mapRect(paragraph->getBoundingBox());
+    const QRectF columnRect = pageSnapshot->pageToDeviceMatrix.mapRect(QRectF(paragraph->getLeft(), paragraph->getBoundingBox().top(), paragraph->getRight() - paragraph->getLeft(), 1.0));
+    if (!paragraphRect.isValid() || columnRect.width() <= 0.0)
+    {
+        return false;
+    }
+
+    QPlainTextEdit* textEdit = new QPlainTextEdit(drawWidget);
+    textEdit->setObjectName("inPlaceTextEdit");
+    textEdit->setFrameShape(QFrame::NoFrame);
+    textEdit->setLineWrapMode(paragraph->isSingleLine() ? QPlainTextEdit::NoWrap : QPlainTextEdit::WidgetWidth);
+    textEdit->setWordWrapMode(QTextOption::WrapAtWordBoundaryOrAnywhere);
+    textEdit->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    textEdit->setVerticalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    textEdit->document()->setDocumentMargin(1.0);
+    textEdit->setStyleSheet("QPlainTextEdit#inPlaceTextEdit { background: #ffffff; color: #000000; border: 2px solid #0b62c4; selection-background-color: #0b62c4; selection-color: #ffffff; }");
+    textEdit->setToolTip(tr("Type the new text of the paragraph, the lines are arranged automatically. Enter confirms, Shift+Enter starts a new line, Esc cancels."));
+
+    // The font is chosen so that the longest line of the paragraph has the same
+    // width in the editor as on the page - the editor breaks the lines similarly.
+    const qreal scale = columnRect.width() / qMax(1e-6, paragraph->getRight() - paragraph->getLeft());
+    const qreal linePitch = qMax<qreal>(8.0, paragraph->getLinePitch() * scale);
+    QFont font = textEdit->font();
+    font.setPixelSize(100);
+    const QFontMetricsF referenceMetrics(font);
+    qreal pixelSize = linePitch * 0.75;
+    for (const EditorParagraph::Line& line : paragraph->getLines())
+    {
+        QString lineText;
+        for (int index : line.segments)
+        {
+            lineText += paragraph->getSegments()[index].text;
+        }
+
+        const qreal referenceWidth = referenceMetrics.horizontalAdvance(lineText.trimmed());
+        if (referenceWidth > 0.0 && lineText.trimmed().size() >= 8)
+        {
+            pixelSize = qMin(pixelSize, 100.0 * (line.endX - line.startX) * scale / referenceWidth);
+        }
+    }
+    font.setPixelSize(qBound(8, qRound(pixelSize), 96));
+    textEdit->setFont(font);
+    textEdit->setPlainText(paragraph->getPlainText());
+
+    const QFontMetrics fontMetrics(font);
+    const int border = 3;
+    const int left = qRound(qMin(paragraphRect.left(), columnRect.left())) - border;
+    const int top = qRound(paragraphRect.top()) - border;
+    const int width = qRound(columnRect.width()) + 2 * border + fontMetrics.averageCharWidth();
+    const bool isSingleLine = paragraph->isSingleLine();
+
+    auto updateGeometry = [textEdit, drawWidget, fontMetrics, left, top, width, border, isSingleLine]()
+    {
+        int editorWidth = width;
+        if (isSingleLine)
+        {
+            editorWidth = qMax(width, fontMetrics.horizontalAdvance(textEdit->toPlainText()) + 2 * border + fontMetrics.averageCharWidth() * 2);
+        }
+
+        // Height of the editor follows the number of the lines of the text
+        const int lineCount = qMax(1, int(textEdit->document()->documentLayout()->documentSize().height()));
+        QRect geometry(left, top, editorWidth, lineCount * fontMetrics.lineSpacing() + 2 * border + 4);
+        geometry.setRight(qMin(geometry.right(), drawWidget->width() - 2));
+        geometry.setBottom(qMin(geometry.bottom(), drawWidget->height() - 2));
+        textEdit->setGeometry(geometry);
+    };
+
+    textEdit->setGeometry(left, top, width, qRound(paragraphRect.height()) + 2 * border);
+    updateGeometry();
+    connect(textEdit, &QPlainTextEdit::textChanged, textEdit, updateGeometry);
+    connect(textEdit->document()->documentLayout(), &QAbstractTextDocumentLayout::documentSizeChanged, textEdit, updateGeometry);
+
+    m_inPlaceElementId = element->getElementId();
+    m_inPlaceTextLines.clear();
+    m_inPlaceParagraph = std::move(paragraph);
+
+    textEdit->installEventFilter(this);
+    textEdit->show();
+    textEdit->raise();
+    textEdit->setFocus();
+    textEdit->selectAll();
+    m_inPlaceTextEdit = textEdit;
+
+    // The lines of the editor are known after the editor is displayed
+    QTimer::singleShot(0, textEdit, updateGeometry);
+
+    // The position of the editor is not valid, when the page is scrolled or zoomed
+    connect(m_widget->getDrawWidgetProxy(), &pdf::PDFDrawWidgetProxy::drawSpaceChanged, textEdit, [this]() { finishInPlaceTextEditing(true); });
+    return true;
+}
+
+bool EditorPlugin::applyParagraphText(const EditorParagraph& paragraph, const QString& text)
+{
+    QApplication::setOverrideCursor(Qt::WaitCursor);
+    auto restoreCursor = qScopeGuard([]() { QApplication::restoreOverrideCursor(); });
+
+    struct CreatedElement
+    {
+        int source = -1;
+        std::unique_ptr<pdf::PDFPageContentElement> element;
+    };
+
+    const std::vector<EditorParagraph::Segment>& segments = paragraph.getSegments();
+    const std::vector<EditorParagraph::Line>& originalLines = paragraph.getLines();
+
+    std::vector<CreatedElement> createdElements;
+    std::set<int> keptSources;
+
+    // Writes the parts of the line from the position, returns the right edge of the text
+    auto placeLine = [&](const EditorParagraph::PlacedLine& line, double startX, std::vector<CreatedElement>& lineElements, double& left, double& right) -> bool
+    {
+        double x = startX;
+        left = startX;
+        right = startX;
+        bool isFirst = true;
+
+        // Previous part, which was written with the original text of its element
+        int previousSource = -1;
+        double previousX = 0.0;
+
+        for (const EditorParagraph::PlacedSegment& placedSegment : line.segments)
+        {
+            const EditorParagraph::Segment& segment = segments[placedSegment.source];
+            const QString& segmentText = placedSegment.text;
+
+            // Parts, which followed each other on the original line, keep their distance
+            // (for example a bullet and the text, a word and its superscript)
+            if (previousSource != -1)
+            {
+                const double advance = paragraph.getOriginalAdvance(previousSource, placedSegment.source);
+                if (advance > 0.0)
+                {
+                    x = previousX + advance;
+                }
+            }
+            previousSource = -1;
+
+            qsizetype leadingSpaces = 0;
+            while (leadingSpaces < segmentText.size() && segmentText[leadingSpaces].isSpace())
+            {
+                ++leadingSpaces;
+            }
+
+            qsizetype trailingSpaces = 0;
+            while (trailingSpaces < segmentText.size() - leadingSpaces && segmentText[segmentText.size() - 1 - trailingSpaces].isSpace())
+            {
+                ++trailingSpaces;
+            }
+
+            const QString coreText = segmentText.mid(leadingSpaces, segmentText.size() - leadingSpaces - trailingSpaces);
+            if (coreText.isEmpty())
+            {
+                x += paragraph.estimateWidth(placedSegment.source, segmentText);
+                continue;
+            }
+
+            if (leadingSpaces > 0)
+            {
+                x += paragraph.estimateWidth(placedSegment.source, segmentText.left(leadingSpaces));
+            }
+
+            // The original text of the element (with its codes) is placed from its origin
+            if (segmentText == segment.text)
+            {
+                previousSource = placedSegment.source;
+                previousX = x - (leadingSpaces > 0 ? paragraph.estimateWidth(placedSegment.source, segmentText.left(leadingSpaces)) : 0.0);
+            }
+
+            std::unique_ptr<pdf::PDFPageContentElement> element(segment.element->clone());
+            pdf::PDFPageContentElementEdited* editedElement = dynamic_cast<pdf::PDFPageContentElementEdited*>(element.get());
+            pdf::PDFEditedPageContentElementText* textElement = editedElement ? editedElement->getElement()->asText() : nullptr;
+            if (!textElement)
+            {
+                return false;
+            }
+
+            textElement->setItemsAsText(EditorParagraph::createMarkup(segment, QPointF(x, line.baseline + segment.rise), coreText));
+            if (!updateTextElement(editedElement))
+            {
+                return false;
+            }
+
+            const QRectF boundingBox = element->getBoundingBox();
+            if (isFirst)
+            {
+                left = boundingBox.isValid() ? boundingBox.left() : x;
+                isFirst = false;
+            }
+
+            // The next part continues after the text (the bounding box does not contain the spaces)
+            const double textRight = boundingBox.isValid() ? boundingBox.right() : x + paragraph.estimateWidth(placedSegment.source, coreText);
+            right = qMax(right, textRight);
+            x = textRight + (trailingSpaces > 0 ? paragraph.estimateWidth(placedSegment.source, segmentText.right(trailingSpaces)) : 0.03 * segment.size);
+
+            lineElements.push_back({ placedSegment.source, std::move(element) });
+        }
+
+        return true;
+    };
+
+    double widthFactor = 1.0;
+    for (int iteration = 0; iteration < 4; ++iteration)
+    {
+        createdElements.clear();
+        keptSources.clear();
+
+        const std::vector<EditorParagraph::PlacedLine> lines = paragraph.layout(text, widthFactor);
+        double overflow = 1.0;
+
+        for (size_t lineIndex = 0; lineIndex < lines.size(); ++lineIndex)
+        {
+            const EditorParagraph::PlacedLine& line = lines[lineIndex];
+            if (line.unchanged)
+            {
+                // Elements of the unchanged line are kept as they are
+                for (int source : originalLines[lineIndex].segments)
+                {
+                    keptSources.insert(source);
+                }
+                continue;
+            }
+
+            double startX = line.startX;
+            if (paragraph.isCentered())
+            {
+                double estimatedWidth = 0.0;
+                for (const EditorParagraph::PlacedSegment& placedSegment : line.segments)
+                {
+                    estimatedWidth += paragraph.estimateWidth(placedSegment.source, placedSegment.text);
+                }
+                startX = paragraph.getCenter() - estimatedWidth * 0.5;
+            }
+
+            std::vector<CreatedElement> lineElements;
+            double left = 0.0;
+            double right = 0.0;
+            if (!placeLine(line, startX, lineElements, left, right))
+            {
+                return false;
+            }
+
+            if (paragraph.isCentered())
+            {
+                // The line is moved, so its real width is centered
+                const double shift = paragraph.getCenter() - (left + right) * 0.5;
+                if (std::abs(shift) > 0.25)
+                {
+                    lineElements.clear();
+                    if (!placeLine(line, startX + shift, lineElements, left, right))
+                    {
+                        return false;
+                    }
+                }
+            }
+            else if (!paragraph.isSingleLine() && paragraph.getRight() > startX &&
+                     right > paragraph.getRight() + qMax(0.6 * paragraph.getLines().front().size, 0.02 * (paragraph.getRight() - paragraph.getLeft())))
+            {
+                overflow = qMax(overflow, (right - startX) / (paragraph.getRight() - startX));
+            }
+
+            for (CreatedElement& createdElement : lineElements)
+            {
+                createdElements.push_back(std::move(createdElement));
+            }
+        }
+
+        if (overflow <= 1.0 || iteration == 3)
+        {
+            break;
+        }
+
+        // Estimated widths were too small, the lines are made shorter
+        widthFactor = widthFactor / overflow * 0.99;
+    }
+
+    // The first part written by an element replaces it, the other parts are new elements
+    std::set<int> replacedSources;
+    std::vector<pdf::PDFPageContentElement*> replacedElements;
+    std::vector<pdf::PDFPageContentElement*> addedElements;
+    for (CreatedElement& createdElement : createdElements)
+    {
+        if (!keptSources.count(createdElement.source) && !replacedSources.count(createdElement.source))
+        {
+            replacedSources.insert(createdElement.source);
+            replacedElements.push_back(createdElement.element.release());
+        }
+        else
+        {
+            addedElements.push_back(createdElement.element.release());
+        }
+    }
+
+    std::vector<pdf::PDFInteger> removedElements;
+    for (const EditorParagraph::Line& line : originalLines)
+    {
+        for (int source : line.segments)
+        {
+            if (!keptSources.count(source) && !replacedSources.count(source))
+            {
+                removedElements.push_back(segments[source].elementId);
+            }
+        }
+    }
+
+    // All the changes are one step of the undo
+    {
+        pdf::PDFTemporaryValueChange guard(&m_isUndoRedoInProgress, true);
+        m_scene.removeElementsById(removedElements);
+        m_scene.addElements(addedElements);
+        m_scene.replaceElements(replacedElements);
+    }
+
+    createUndoStep();
+    updateActions();
+    if (m_editorWidget)
+    {
+        m_editorWidget->updateItemsInListWidget();
+    }
+    updateGraphics();
+    return true;
 }
 
 bool EditorPlugin::eventFilter(QObject* watched, QEvent* event)
@@ -1055,7 +1442,7 @@ void EditorPlugin::updateMessageBar()
         QLabel* titleLabel = new QLabel(tr("Editing is on."), messageBar);
         titleLabel->setObjectName("editorMessageBarTitle");
 
-        QLabel* textLabel = new QLabel(tr("Double-click a text to type on it (Enter confirms, Esc cancels). Click a text or an image to select it, drag it to move it, press Delete to remove it."), messageBar);
+        QLabel* textLabel = new QLabel(tr("Double-click a text to type on it: the whole paragraph is edited and its lines are arranged automatically (Enter confirms, Shift+Enter starts a new line, Esc cancels). Click a text or an image to select it, drag it to move it, press Delete to remove it."), messageBar);
         textLabel->setObjectName("editorMessageBarText");
         textLabel->setWordWrap(true);
 
@@ -1101,7 +1488,7 @@ void EditorPlugin::updateMessageBar()
     {
         if (QLabel* textLabel = m_messageBar->findChild<QLabel*>("editorMessageBarText"))
         {
-            QString text = tr("Double-click a text to type on it (Enter confirms, Esc cancels). Click a text or an image to select it, drag it to move it, press Delete to remove it.");
+            QString text = tr("Double-click a text to type on it: the whole paragraph is edited and its lines are arranged automatically (Enter confirms, Shift+Enter starts a new line, Esc cancels). Click a text or an image to select it, drag it to move it, press Delete to remove it.");
             if (hasDocumentSoftMasks())
             {
                 text += QString(" <b>%1</b>").arg(tr("This document has transparency effects (shadows), which can change when the changes are applied: check the result and save it under a new name."));

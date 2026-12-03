@@ -24,8 +24,8 @@ cmake_minimum_required(VERSION 3.16)
 
 set(PDF4QT_VERSION 1.7.1.0)
 # Q-Portal PDFiler: product version (MSI, About dialog, --version). PDF4QT_VERSION stays the upstream engine version.
-set(QPORTAL_PDFILER_VERSION 1.0.1.9)
-set(QPORTAL_PDFILER_VERSION_LABEL "1.0.1.9 Beta")
+set(QPORTAL_PDFILER_VERSION 1.0.1.10)
+set(QPORTAL_PDFILER_VERSION_LABEL "1.0.1.10 Beta")
 message(STATUS "Build type - CMAKE_BUILD_TYPE: ${CMAKE_BUILD_TYPE}")
 
 project(PDF4QT VERSION ${PDF4QT_VERSION} LANGUAGES CXX)
@@ -53,6 +53,9 @@ endif()
 option(PDF4QT_BUILD_ONLY_CORE_LIBRARY "Build only core library" OFF)
 option(PDF4QT_BUILD_TESTS "Build UnitTests" ON)
 option(PDF4QT_ENABLE_COVERAGE "Instrument the code for the source based code coverage of clang (llvm-cov)" OFF)
+option(PDF4QT_ENABLE_QPDF "Build the repair and the compression of the files with the qpdf library" ON)
+option(PDF4QT_QPDF_REQUIRED "Fail the configuration, when the qpdf library is not found (distributed builds)" OFF)
+set(PDF4QT_PDFIUM_DIR "" CACHE PATH "Directory of the prebuilt PDFium library (pdfium-binaries); the compatible display of the pages uses it")
 option(PDF4QT_ENABLE_OCR "Build the OCR support with the Tesseract engine (requires Tesseract and Leptonica)" ON)
 option(PDF4QT_OCR_REQUIRED "Release gate of the OCR support: fail the configuration instead of disabling OCR silently when the Tesseract engine is not found, when a built-in language model declared by a manifest (ocr/tesseract/<profile>/manifest.json) has no archive or is not extracted, or when a runtime library of the engine is missing in the installer. Turn it on for the distributed builds, which must ship the OCR engine and the declared built-in model set (OPS-01, LANG-01, LANG-02)" OFF)
 
@@ -89,6 +92,22 @@ find_package(JPEG REQUIRED)
 find_package(PNG REQUIRED)
 find_package(blend2d CONFIG REQUIRED)
 find_package(Clipper2 CONFIG REQUIRED)
+
+if(PDF4QT_ENABLE_QPDF)
+    find_package(qpdf CONFIG)
+    if(NOT qpdf_FOUND)
+        if(PDF4QT_QPDF_REQUIRED)
+            message(FATAL_ERROR "The qpdf library was not found, but PDF4QT_QPDF_REQUIRED is ON. Install the qpdf package (vcpkg) or set PDF4QT_QPDF_REQUIRED=OFF.")
+        endif()
+        message(WARNING "The qpdf library was not found, the repair and the compression of the files are disabled.")
+        set(PDF4QT_ENABLE_QPDF OFF)
+    endif()
+endif()
+
+# PDFium is loaded at runtime (the application works without it), only its headers are used to build
+if(PDF4QT_PDFIUM_DIR AND NOT EXISTS ${PDF4QT_PDFIUM_DIR}/include/fpdfview.h)
+    message(FATAL_ERROR "PDF4QT_PDFIUM_DIR does not contain the PDFium library (include/fpdfview.h): ${PDF4QT_PDFIUM_DIR}")
+endif()
 
 if(PDF4QT_ENABLE_OCR)
     find_package(Tesseract CONFIG)

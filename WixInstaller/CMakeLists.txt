@@ -190,6 +190,66 @@ function(pdf4qt_wix_generate_ocr_components)
     set(PDF4QT_WIX_OCR_DIRECTORIES "${PDF4QT_WIX_OCR_DIRECTORIES}" PARENT_SCOPE)
 endfunction()
 
+# Components of the libraries added by Q-Portal PDFiler (qpdf, PDFium) and of their license texts
+function(pdf4qt_wix_add_extra_component RELATIVE_PATH DIRECTORY_ID)
+    string(MAKE_C_IDENTIFIER "${RELATIVE_PATH}" IDENTIFIER)
+    string(UUID GUID NAMESPACE ${PDF4QT_WIX_OCR_GUID_NAMESPACE} NAME "extra/${RELATIVE_PATH}" TYPE SHA1 UPPER)
+    string(REPLACE "/" "\\" NATIVE_PATH "${RELATIVE_PATH}")
+    string(APPEND PDF4QT_WIX_EXTRA_COMPONENTS
+           "      <Component Id=\"cmpext_${IDENTIFIER}\" Directory=\"${DIRECTORY_ID}\" Guid=\"{${GUID}}\">\n"
+           "        <File Id=\"filext_${IDENTIFIER}\" KeyPath=\"yes\" Source=\"$(var.MyInstallDir)\\${NATIVE_PATH}\" />\n"
+           "      </Component>\n")
+    set(PDF4QT_WIX_EXTRA_COMPONENTS "${PDF4QT_WIX_EXTRA_COMPONENTS}" PARENT_SCOPE)
+endfunction()
+
+function(pdf4qt_wix_generate_extra_components)
+    set(PDF4QT_WIX_EXTRA_COMPONENTS "")
+    set(PDF4QT_WIX_EXTRA_DIRECTORIES "")
+    set(PDF4QT_WIX_VCPKG_BIN_DIR "${VCPKG_INSTALLED_DIR}/${VCPKG_TARGET_TRIPLET}/bin")
+    set(PDF4QT_WIX_HAS_LICENSES OFF)
+
+    if(PDF4QT_ENABLE_QPDF)
+        file(GLOB PDF4QT_WIX_QPDF_LIBRARIES RELATIVE "${PDF4QT_WIX_VCPKG_BIN_DIR}" "${PDF4QT_WIX_VCPKG_BIN_DIR}/qpdf*.dll")
+        if(NOT PDF4QT_WIX_QPDF_LIBRARIES)
+            message(FATAL_ERROR "The runtime library of qpdf was not found in ${PDF4QT_WIX_VCPKG_BIN_DIR}, the installer would not carry it.")
+        endif()
+        foreach(PDF4QT_WIX_QPDF_LIBRARY IN LISTS PDF4QT_WIX_QPDF_LIBRARIES)
+            pdf4qt_wix_add_extra_component("${PDF4QT_WIX_QPDF_LIBRARY}" INSTALLFOLDER)
+        endforeach()
+        pdf4qt_wix_add_extra_component("licenses/qpdf_LICENSE.txt" dir_pdfiler_licenses)
+        pdf4qt_wix_add_extra_component("licenses/qpdf_NOTICE.md" dir_pdfiler_licenses)
+        set(PDF4QT_WIX_HAS_LICENSES ON)
+    endif()
+
+    if(PDF4QT_PDFIUM_DIR)
+        pdf4qt_wix_add_extra_component("pdfium.dll" INSTALLFOLDER)
+        file(GLOB PDF4QT_WIX_PDFIUM_LICENSES RELATIVE "${PDF4QT_PDFIUM_DIR}/licenses" "${PDF4QT_PDFIUM_DIR}/licenses/*")
+        foreach(PDF4QT_WIX_PDFIUM_LICENSE IN LISTS PDF4QT_WIX_PDFIUM_LICENSES)
+            pdf4qt_wix_add_extra_component("licenses/pdfium/${PDF4QT_WIX_PDFIUM_LICENSE}" dir_pdfiler_licenses_pdfium)
+        endforeach()
+        pdf4qt_wix_add_extra_component("licenses/pdfium/pdfium-binaries_LICENSE.txt" dir_pdfiler_licenses_pdfium)
+        set(PDF4QT_WIX_HAS_LICENSES ON)
+        string(APPEND PDF4QT_WIX_EXTRA_DIRECTORIES
+               "  <Fragment>\n"
+               "    <DirectoryRef Id=\"dir_pdfiler_licenses\">\n"
+               "      <Directory Id=\"dir_pdfiler_licenses_pdfium\" Name=\"pdfium\" />\n"
+               "    </DirectoryRef>\n"
+               "  </Fragment>\n")
+    endif()
+
+    if(PDF4QT_WIX_HAS_LICENSES)
+        string(PREPEND PDF4QT_WIX_EXTRA_DIRECTORIES
+               "  <Fragment>\n"
+               "    <DirectoryRef Id=\"INSTALLFOLDER\">\n"
+               "      <Directory Id=\"dir_pdfiler_licenses\" Name=\"licenses\" />\n"
+               "    </DirectoryRef>\n"
+               "  </Fragment>\n")
+    endif()
+
+    set(PDF4QT_WIX_EXTRA_COMPONENTS "${PDF4QT_WIX_EXTRA_COMPONENTS}" PARENT_SCOPE)
+    set(PDF4QT_WIX_EXTRA_DIRECTORIES "${PDF4QT_WIX_EXTRA_DIRECTORIES}" PARENT_SCOPE)
+endfunction()
+
 if(WIN32 AND MSVC AND PDF4QT_INSTALL_PREPARE_WIX_INSTALLER)
     if(PDF4QT_INSTALL_TO_USR)
         file(TO_NATIVE_PATH "${CMAKE_INSTALL_PREFIX}/usr/bin" WIX_INSTALL_PREFIX)
@@ -205,6 +265,8 @@ if(WIN32 AND MSVC AND PDF4QT_INSTALL_PREPARE_WIX_INSTALLER)
         set(PDF4QT_WIX_OCR 1)
         pdf4qt_wix_generate_ocr_components()
     endif()
+
+    pdf4qt_wix_generate_extra_components()
 
     configure_file(PDF4QT.sln.in PDF4QT.sln)
     configure_file(PDF4QT.wixproj.in PDF4QT.wixproj)

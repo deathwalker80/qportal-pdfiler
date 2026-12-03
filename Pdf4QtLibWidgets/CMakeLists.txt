@@ -84,6 +84,7 @@ add_library(Pdf4QtLibWidgets SHARED
     sources/pdfcertificatelisthelper.cpp
     sources/pdfpagecontenteditorediteditemsettings.h sources/pdfpagecontenteditorediteditemsettings.cpp sources/pdfpagecontenteditorediteditemsettings.ui
     sources/pdfeditedtextmarkup.h sources/pdfeditedtextmarkup.cpp
+    sources/pdfpdfiumrenderer.h sources/pdfpdfiumrenderer.cpp
 )
 
 include(GenerateExportHeader)
@@ -104,6 +105,32 @@ if(MINGW)
 endif()
 
 target_link_libraries(Pdf4QtLibWidgets PRIVATE blend2d::blend2d)
+
+# Compatible display of the pages: PDFium is loaded at runtime, only its headers are needed
+if(PDF4QT_PDFIUM_DIR)
+    target_include_directories(Pdf4QtLibWidgets PRIVATE ${PDF4QT_PDFIUM_DIR}/include)
+    target_compile_definitions(Pdf4QtLibWidgets PRIVATE PDF4QT_HAS_PDFIUM)
+
+    if(EXISTS ${PDF4QT_PDFIUM_DIR}/VERSION)
+        file(STRINGS ${PDF4QT_PDFIUM_DIR}/VERSION PDF4QT_PDFIUM_BUILD REGEX "^BUILD=")
+        string(REPLACE "BUILD=" "" PDF4QT_PDFIUM_BUILD "${PDF4QT_PDFIUM_BUILD}")
+        target_compile_definitions(Pdf4QtLibWidgets PRIVATE PDF4QT_HAS_PDFIUM_VERSION="chromium/${PDF4QT_PDFIUM_BUILD}")
+    endif()
+
+    if(WIN32)
+        set(PDF4QT_PDFIUM_LIBRARY ${PDF4QT_PDFIUM_DIR}/bin/pdfium.dll)
+        set(PDF4QT_PDFIUM_LIBRARY_DIR ${PDF4QT_INSTALL_BIN_DIR})
+    else()
+        set(PDF4QT_PDFIUM_LIBRARY ${PDF4QT_PDFIUM_DIR}/lib/libpdfium.so)
+        set(PDF4QT_PDFIUM_LIBRARY_DIR ${PDF4QT_INSTALL_LIB_DIR})
+    endif()
+
+    # The library is copied into the build tree (the applications can be run from it) and installed
+    file(COPY ${PDF4QT_PDFIUM_LIBRARY} DESTINATION ${CMAKE_BINARY_DIR}/${PDF4QT_PDFIUM_LIBRARY_DIR})
+    install(FILES ${PDF4QT_PDFIUM_LIBRARY} DESTINATION ${PDF4QT_PDFIUM_LIBRARY_DIR})
+    install(DIRECTORY ${PDF4QT_PDFIUM_DIR}/licenses/ DESTINATION ${PDF4QT_INSTALL_BIN_DIR}/licenses/pdfium)
+    install(FILES ${PDF4QT_PDFIUM_DIR}/LICENSE DESTINATION ${PDF4QT_INSTALL_BIN_DIR}/licenses/pdfium RENAME pdfium-binaries_LICENSE.txt)
+endif()
 
 target_include_directories(Pdf4QtLibWidgets INTERFACE ${CMAKE_CURRENT_SOURCE_DIR}/sources)
 target_include_directories(Pdf4QtLibWidgets PUBLIC ${CMAKE_BINARY_DIR}/${INSTALL_INCLUDEDIR})

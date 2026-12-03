@@ -61,6 +61,8 @@ add_library(Pdf4QtLibGui SHARED
     pdfsingleinstance.h
     pdfupdatechecker.cpp
     pdfupdatechecker.h
+    pdfqpdftools.cpp
+    pdfqpdftools.h
     pdfviewermainwindow.cpp
     pdfviewermainwindow.h
     pdfviewersettings.cpp
@@ -125,6 +127,17 @@ target_link_libraries(Pdf4QtLibGui PRIVATE Pdf4QtLibCore Pdf4QtLibWidgets Qt6::C
 if(PDF4QT_ENABLE_OCR)
     target_link_libraries(Pdf4QtLibGui PRIVATE Pdf4QtOcrTesseract)
     target_compile_definitions(Pdf4QtLibGui PRIVATE PDF4QT_OCR_TESSERACT)
+endif()
+
+if(PDF4QT_ENABLE_QPDF)
+    target_link_libraries(Pdf4QtLibGui PRIVATE qpdf::libqpdf)
+    target_compile_definitions(Pdf4QtLibGui PRIVATE PDF4QT_HAS_QPDF)
+    install(FILES ${CMAKE_SOURCE_DIR}/3rdparty_licenses/qpdf_LICENSE.txt ${CMAKE_SOURCE_DIR}/3rdparty_licenses/qpdf_NOTICE.md DESTINATION ${PDF4QT_INSTALL_BIN_DIR}/licenses)
+endif()
+
+# Compatible display (the About dialog shows the version of PDFium)
+if(PDF4QT_PDFIUM_DIR)
+    target_compile_definitions(Pdf4QtLibGui PRIVATE PDF4QT_HAS_PDFIUM)
 endif()
 
 target_include_directories(Pdf4QtLibGui INTERFACE ${CMAKE_CURRENT_SOURCE_DIR})

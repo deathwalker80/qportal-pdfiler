@@ -306,6 +306,15 @@ public:
     /// Creates a new document with one empty page. The document has no file,
     /// the user is asked for the file name when the document is saved.
     void newDocument();
+
+    /// Compresses the current document by the qpdf library and saves the
+    /// compressed copy into a new file (the user chooses the file)
+    void compressDocument();
+
+    /// Repairs the damaged file by the qpdf library: a repaired copy is saved
+    /// into a new file and can be opened. If the file name is empty, the user
+    /// chooses the file.
+    void repairFile(const QString& fileName);
     void setDocument(pdf::PDFModifiedDocument document, std::vector<pdf::PDFSignatureVerificationResult> signatureVerificationResult, bool isCurrentSaved);
     void closeDocument();
 

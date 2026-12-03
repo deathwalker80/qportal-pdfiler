@@ -22008,6 +22008,26 @@ Vuoi sostituirlo?</translation>
         <name>pdfplugin::EditorPlugin</name>
         <message>
             <location line="+0" />
+            <source>Double-click a text to type on it: the whole paragraph is edited and its lines are arranged automatically (Enter confirms, Shift+Enter starts a new line, Esc cancels). Click a text or an image to select it, drag it to move it, press Delete to remove it.</source>
+            <translation>Doppio clic su un testo per scriverci sopra: si modifica tutto il paragrafo e le righe si dispongono da sole (Invio conferma, Maiusc+Invio va a capo, Esc annulla). Clic su un testo o un&apos;immagine per selezionarlo, trascinalo per spostarlo, premi Canc per eliminarlo.</translation>
+        </message>
+        <message>
+            <location line="+0" />
+            <source>Type the new text of the paragraph, the lines are arranged automatically. Enter confirms, Shift+Enter starts a new line, Esc cancels.</source>
+            <translation>Scrivi il nuovo testo del paragrafo, le righe si dispongono da sole. Invio conferma, Maiusc+Invio va a capo, Esc annulla.</translation>
+        </message>
+        <message>
+            <location line="+0" />
+            <source>The new text of the paragraph cannot be written into the page. The page was not changed.</source>
+            <translation>Il nuovo testo del paragrafo non può essere scritto nella pagina. La pagina non è stata modificata.</translation>
+        </message>
+        <message>
+            <location line="+0" />
+            <source>Edit Text</source>
+            <translation>Modifica testo</translation>
+        </message>
+        <message>
+            <location line="+0" />
             <source>Type the new text. Enter confirms, Esc cancels.</source>
             <translation>Scrivi il nuovo testo. Invio conferma, Esc annulla.</translation>
         </message>
@@ -23936,6 +23956,41 @@ Versione installata: %2.</translation>
     </context>
     <context>
         <name>pdfviewer::PDFEditorRibbon</name>
+        <message>
+            <location line="+0" />
+            <source>Displays all the pages by the display engine of Google Chrome (PDFium). Turn it on, when a page is not displayed correctly. The pages, which cannot be displayed correctly, use it automatically.</source>
+            <translation>Mostra tutte le pagine con il motore di visualizzazione di Google Chrome (PDFium). Attivala quando una pagina non si vede correttamente. Le pagine che il programma non riesce a mostrare correttamente la usano già da sole.</translation>
+        </message>
+        <message>
+            <location line="+0" />
+            <source>Compatible Display</source>
+            <translation>Visualizzazione compatibile</translation>
+        </message>
+        <message>
+            <location line="+0" />
+            <source>Repairs a damaged PDF file, which cannot be opened or is displayed wrongly: the structure of the file is rebuilt and a repaired copy is saved into a new file. The original file is not changed.</source>
+            <translation>Ripara un file PDF danneggiato, che non si apre o si vede male: la struttura del file viene ricostruita e una copia riparata viene salvata in un nuovo file. Il file originale non viene modificato.</translation>
+        </message>
+        <message>
+            <location line="+0" />
+            <source>Repair</source>
+            <translation>Riparazione</translation>
+        </message>
+        <message>
+            <location line="+0" />
+            <source>Repair PDF</source>
+            <translation>Ripara PDF</translation>
+        </message>
+        <message>
+            <location line="+0" />
+            <source>Saves a smaller copy of the document into a new file: the internal structure of the file is compressed, the pages, the texts and the images stay the same. The original file is not changed.</source>
+            <translation>Salva in un nuovo file una copia più leggera del documento: viene compressa la struttura interna del file, pagine, testi e immagini restano uguali. Il file originale non viene modificato.</translation>
+        </message>
+        <message>
+            <location line="+0" />
+            <source>Compress File</source>
+            <translation>Comprimi file</translation>
+        </message>
         <message>
             <location line="+0" />
             <source>Checks for a newer version automatically when the application starts, once a day. Nothing is displayed, if the computer is not connected to the internet.</source>
@@ -29022,6 +29077,116 @@ Se esiste una versione integrata della lingua, verrà usata di nuovo. I progetti
         <name>pdfviewer::PDFProgramController</name>
         <message>
             <location line="+0" />
+            <source>The document cannot be opened: %1
+
+The file may be damaged. Do you want to try to repair it? A repaired copy of the file is created, the original file is not changed.</source>
+            <translation>Il documento non può essere aperto: %1
+
+Il file potrebbe essere danneggiato. Vuoi provare a ripararlo? Viene creata una copia riparata del file, il file originale non viene modificato.</translation>
+        </message>
+        <message>
+            <location line="+0" />
+            <source>Do you want to open the repaired file?</source>
+            <translation>Vuoi aprire il file riparato?</translation>
+        </message>
+        <message>
+            <location line="+0" />
+            <source>Problems repaired: %1.
+The repaired file was saved:
+%2</source>
+            <translation>Problemi riparati: %1.
+Il file riparato è stato salvato:
+%2</translation>
+        </message>
+        <message>
+            <location line="+0" />
+            <source>No damage was found in the file. A new copy of the file was written:
+%1</source>
+            <translation>Nel file non è stato trovato nessun danno. È stata scritta una nuova copia del file:
+%1</translation>
+        </message>
+        <message>
+            <location line="+0" />
+            <source>Save the Repaired File</source>
+            <translation>Salva il file riparato</translation>
+        </message>
+        <message>
+            <location line="+0" />
+            <source>%1_repaired</source>
+            <translation>%1_riparato</translation>
+        </message>
+        <message>
+            <location line="+0" />
+            <source>The file cannot be repaired: %1</source>
+            <translation>Il file non può essere riparato: %1</translation>
+        </message>
+        <message>
+            <location line="+0" />
+            <source>The file &apos;%1&apos; cannot be read.</source>
+            <translation>Il file &apos;%1&apos; non può essere letto.</translation>
+        </message>
+        <message>
+            <location line="+0" />
+            <source>Repair PDF</source>
+            <translation>Ripara PDF</translation>
+        </message>
+        <message>
+            <location line="+0" />
+            <source>Select the File to Repair</source>
+            <translation>Scegli il file da riparare</translation>
+        </message>
+        <message>
+            <location line="+0" />
+            <source>The compressed file was saved:
+%1
+
+Size: from %2 to %3 (%4% smaller).
+
+Do you want to open the compressed file?</source>
+            <translation>Il file compresso è stato salvato:
+%1
+
+Dimensione: da %2 a %3 (%4% in meno).
+
+Vuoi aprire il file compresso?</translation>
+        </message>
+        <message>
+            <location line="+0" />
+            <source>The file &apos;%1&apos; cannot be written.</source>
+            <translation>Il file &apos;%1&apos; non può essere scritto.</translation>
+        </message>
+        <message>
+            <location line="+0" />
+            <source>Save the Compressed File</source>
+            <translation>Salva il file compresso</translation>
+        </message>
+        <message>
+            <location line="+0" />
+            <source>%1_compressed</source>
+            <translation>%1_compresso</translation>
+        </message>
+        <message>
+            <location line="+0" />
+            <source>The file is already compact (%1): a compressed copy would not be smaller. No file was created.</source>
+            <translation>Il file è già compatto (%1): una copia compressa non sarebbe più piccola. Non è stato creato nessun file.</translation>
+        </message>
+        <message>
+            <location line="+0" />
+            <source>The document cannot be compressed: %1</source>
+            <translation>Il documento non può essere compresso: %1</translation>
+        </message>
+        <message>
+            <location line="+0" />
+            <source>Open a document first.</source>
+            <translation>Apri prima un documento.</translation>
+        </message>
+        <message>
+            <location line="+0" />
+            <source>Compress File</source>
+            <translation>Comprimi file</translation>
+        </message>
+        <message>
+            <location line="+0" />
             <source>New document</source>
             <translation>Nuovo documento</translation>
         </message>
@@ -31046,6 +31211,24 @@ Vuoi eseguire l'operazione?</translation>
             <location line="+0" />
             <source>Acquire pages from a scanner into a new PDF document.</source>
             <translation>Acquisisci pagine dallo scanner in un nuovo PDF.</translation>
+        </message>
+    </context>
+    <context>
+        <name>pdfviewer::PDFQpdfTools</name>
+        <message>
+            <location line="+0" />
+            <source>The application was built without the qpdf library.</source>
+            <translation>Il programma è stato compilato senza la libreria qpdf.</translation>
+        </message>
+        <message>
+            <location line="+0" />
+            <source>The file is protected by a password.</source>
+            <translation>Il file è protetto da una password.</translation>
+        </message>
+        <message>
+            <location line="+0" />
+            <source>The file was not written.</source>
+            <translation>Il file non è stato scritto.</translation>
         </message>
     </context>
 </TS>
