@@ -19522,6 +19522,11 @@ Vuoi sostituirlo?</translation>
         <name>pdfpagemaster::DocumentConverter</name>
         <message>
             <location line="+0" />
+            <source>LibreOffice: the temporary directory cannot be created.</source>
+            <translation>LibreOffice: impossibile creare la cartella temporanea.</translation>
+        </message>
+        <message>
+            <location line="+0" />
             <source>File &apos;%1&apos; cannot be converted to PDF.</source>
             <translation>Il file &apos;%1&apos; non può essere convertito in PDF.</translation>
         </message>
@@ -19790,6 +19795,135 @@ Vuoi sostituirlo?</translation>
     </context>
     <context>
         <name>pdfpagemaster::MainWindow</name>
+        <message>
+            <location line="+0" />
+            <source>Continue Here</source>
+            <translation>Continua qui</translation>
+        </message>
+        <message>
+            <location line="+0" />
+            <source>Close PDF Tools</source>
+            <translation>Chiudi Strumenti PDF</translation>
+        </message>
+        <message>
+            <location line="+0" />
+            <source>Open the Folder and Close</source>
+            <translation>Apri la cartella e chiudi</translation>
+        </message>
+        <message>
+            <location line="+0" />
+            <source>Open the PDF and Close</source>
+            <translation>Apri il PDF e chiudi</translation>
+        </message>
+        <message>
+            <location line="+0" />
+            <source>Folder: %1</source>
+            <translation>Cartella: %1</translation>
+        </message>
+        <message>
+            <location line="+0" />
+            <source>%1 PDF files were saved.</source>
+            <translation>Sono stati salvati %1 file PDF.</translation>
+        </message>
+        <message>
+            <location line="+0" />
+            <source>The PDF was saved.</source>
+            <translation>Il PDF è stato salvato.</translation>
+        </message>
+        <message>
+            <location line="+0" />
+            <source>Saved</source>
+            <translation>Salvato</translation>
+        </message>
+        <message>
+            <location line="+0" />
+            <source>Files added: %1.</source>
+            <translation>File aggiunti: %1.</translation>
+        </message>
+        <message>
+            <location line="+0" />
+            <source>The loading was stopped, %1 file(s) were not read.</source>
+            <translation>Caricamento interrotto, %1 file non sono stati letti.</translation>
+        </message>
+        <message>
+            <location line="+0" />
+            <source>These files were not added:</source>
+            <translation>Questi file non sono stati aggiunti:</translation>
+        </message>
+        <message>
+            <location line="+0" />
+            <source>Files added: %1 of %2.</source>
+            <translation>File aggiunti: %1 di %2.</translation>
+        </message>
+        <message>
+            <location line="+0" />
+            <source>%1 - the document cannot be added.</source>
+            <translation>%1 - il documento non può essere aggiunto.</translation>
+        </message>
+        <message>
+            <location line="+0" />
+            <source>%1 - the document has no pages.</source>
+            <translation>%1 - il documento non ha pagine.</translation>
+        </message>
+        <message>
+            <location line="+0" />
+            <source>%1 - the document is protected: its author does not permit to assemble or to change its pages.</source>
+            <translation>%1 - il documento è protetto: l&apos;autore non consente di unirlo o di modificarne le pagine.</translation>
+        </message>
+        <message>
+            <location line="+0" />
+            <source>the file cannot be read.</source>
+            <translation>il file non può essere letto.</translation>
+        </message>
+        <message>
+            <location line="+0" />
+            <source>%1 - the password was not entered.</source>
+            <translation>%1 - la password non è stata inserita.</translation>
+        </message>
+        <message>
+            <location line="+0" />
+            <source>the file cannot be converted to PDF.</source>
+            <translation>il file non può essere convertito in PDF.</translation>
+        </message>
+        <message>
+            <location line="+0" />
+            <source>%1 - %2</source>
+            <translation>%1 - %2</translation>
+        </message>
+        <message>
+            <location line="+0" />
+            <source>%1 - the file is not a supported document or image.</source>
+            <translation>%1 - il file non è un documento o un&apos;immagine supportati.</translation>
+        </message>
+        <message>
+            <location line="+0" />
+            <source>%1 - the file does not exist.</source>
+            <translation>%1 - il file non esiste.</translation>
+        </message>
+        <message>
+            <location line="+0" />
+            <source>Loading the file %1 of %2:
+%3</source>
+            <translation>Caricamento del file %1 di %2:
+%3</translation>
+        </message>
+        <message>
+            <location line="+0" />
+            <source>Converting %1 document(s) to PDF...
+The office program is being started, this can take some seconds.</source>
+            <translation>Conversione in PDF di %1 documento/i...
+Avvio del programma di Office in corso, può richiedere alcuni secondi.</translation>
+        </message>
+        <message>
+            <location line="+0" />
+            <source>Stop</source>
+            <translation>Interrompi</translation>
+        </message>
+        <message>
+            <location line="+0" />
+            <source>Loading the files...</source>
+            <translation>Caricamento dei file...</translation>
+        </message>
         <message>
             <location line="+0" />
             <source>Save PDF</source>

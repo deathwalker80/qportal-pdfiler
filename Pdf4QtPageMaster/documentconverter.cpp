@@ -30,6 +30,8 @@
 #include <QPageSize>
 #include <QPdfWriter>
 #include <QProcess>
+#include <QProcessEnvironment>
+#include <QSet>
 #include <QStandardPaths>
 #include <QTemporaryDir>
 #include <QTextDocument>
@@ -104,58 +106,144 @@ QString DocumentConverter::getOutputFileName(const QString& fileName)
 
 QString DocumentConverter::convertToPdf(const QString& fileName, QString* errorMessage)
 {
-    const Kind kind = getKind(QFileInfo(fileName).suffix());
-    const QString outputFileName = getOutputFileName(fileName);
+    QStringList errorMessages;
+    const QStringList outputFileNames = convertToPdf(QStringList({ fileName }), &errorMessages);
+    *errorMessage = errorMessages.value(0);
+    return outputFileNames.value(0);
+}
 
-    if (kind == Kind::None || outputFileName.isEmpty())
+QStringList DocumentConverter::convertToPdf(const QStringList& fileNames, QStringList* errorMessages)
+{
+    const qsizetype count = fileNames.size();
+    QStringList outputFileNames;
+    QStringList microsoftOfficeErrors;
+    QStringList libreOfficeErrors;
+    errorMessages->clear();
+
+    for (const QString& fileName : fileNames)
     {
-        *errorMessage = tr("File '%1' cannot be converted to PDF.").arg(QFileInfo(fileName).fileName());
-        return QString();
+        outputFileNames << getOutputFileName(fileName);
+        errorMessages->append(QString());
+        microsoftOfficeErrors.append(QString());
+        libreOfficeErrors.append(QString());
     }
 
-    bool ok = false;
-    if (kind == Kind::Text)
+    auto isConverted = [&outputFileNames](qsizetype i)
     {
-        ok = convertText(fileName, outputFileName, errorMessage);
+        const QFileInfo outputFileInfo(outputFileNames[i]);
+        return !outputFileNames[i].isEmpty() && outputFileInfo.exists() && outputFileInfo.size() > 0;
+    };
+
+    // Texts are converted by the application
+    for (qsizetype i = 0; i < count; ++i)
+    {
+        const Kind kind = getKind(QFileInfo(fileNames[i]).suffix());
+        if (kind == Kind::Text && !outputFileNames[i].isEmpty())
+        {
+            convertText(fileNames[i], outputFileNames[i], &(*errorMessages)[i]);
+        }
     }
-    else
-    {
-        QString microsoftOfficeError;
-        QString libreOfficeError;
 
 #ifdef Q_OS_WIN
-        if (kind != Kind::Drawing)
+    // Microsoft Office: one start of the application for all files of the same kind
+    for (Kind kind : { Kind::TextDocument, Kind::Spreadsheet, Kind::Presentation })
+    {
+        QStringList kindFileNames;
+        QStringList kindOutputFileNames;
+        std::vector<qsizetype> kindIndices;
+        for (qsizetype i = 0; i < count; ++i)
         {
-            ok = convertByMicrosoftOffice(kind, fileName, outputFileName, &microsoftOfficeError);
-        }
-#endif
-
-        if (!ok)
-        {
-            ok = convertByLibreOffice(fileName, outputFileName, &libreOfficeError);
-        }
-
-        if (!ok)
-        {
-            *errorMessage = tr("File '%1' cannot be converted to PDF. The conversion needs Microsoft Office or LibreOffice installed on this computer.").arg(QFileInfo(fileName).fileName());
-
-            for (const QString& detail : { microsoftOfficeError, libreOfficeError })
+            if (getKind(QFileInfo(fileNames[i]).suffix()) == kind && !outputFileNames[i].isEmpty())
             {
-                if (!detail.isEmpty())
+                kindFileNames << fileNames[i];
+                kindOutputFileNames << outputFileNames[i];
+                kindIndices.push_back(i);
+            }
+        }
+
+        if (!kindFileNames.isEmpty())
+        {
+            QString error;
+            convertByMicrosoftOffice(kind, kindFileNames, kindOutputFileNames, &error);
+            for (qsizetype i : kindIndices)
+            {
+                if (!isConverted(i))
                 {
-                    *errorMessage += QString("\n\n%1").arg(detail);
+                    microsoftOfficeErrors[i] = error;
                 }
             }
         }
     }
+#endif
 
-    if (ok && !(QFileInfo::exists(outputFileName) && QFileInfo(outputFileName).size() > 0))
+    // LibreOffice converts the files, which were not converted by Microsoft Office
+    QStringList remainingFileNames;
+    QStringList remainingOutputFileNames;
+    std::vector<qsizetype> remainingIndices;
+    for (qsizetype i = 0; i < count; ++i)
     {
-        ok = false;
-        *errorMessage = tr("File '%1' was not converted to PDF (no output was created).").arg(QFileInfo(fileName).fileName());
+        const Kind kind = getKind(QFileInfo(fileNames[i]).suffix());
+        if (kind != Kind::None && kind != Kind::Text && !outputFileNames[i].isEmpty() && !isConverted(i))
+        {
+            remainingFileNames << fileNames[i];
+            remainingOutputFileNames << outputFileNames[i];
+            remainingIndices.push_back(i);
+        }
     }
 
-    return ok ? outputFileName : QString();
+    if (!remainingFileNames.isEmpty())
+    {
+        QString error;
+        convertByLibreOffice(remainingFileNames, remainingOutputFileNames, &error);
+        for (qsizetype i : remainingIndices)
+        {
+            if (!isConverted(i))
+            {
+                libreOfficeErrors[i] = error;
+            }
+        }
+    }
+
+    // Results and the error messages
+    for (qsizetype i = 0; i < count; ++i)
+    {
+        const QString displayName = QFileInfo(fileNames[i]).fileName();
+        const Kind kind = getKind(QFileInfo(fileNames[i]).suffix());
+
+        if (isConverted(i))
+        {
+            (*errorMessages)[i].clear();
+            continue;
+        }
+
+        if (kind == Kind::None || outputFileNames[i].isEmpty())
+        {
+            (*errorMessages)[i] = tr("File '%1' cannot be converted to PDF.").arg(displayName);
+        }
+        else if (kind == Kind::Text)
+        {
+            if ((*errorMessages)[i].isEmpty())
+            {
+                (*errorMessages)[i] = tr("File '%1' was not converted to PDF (no output was created).").arg(displayName);
+            }
+        }
+        else
+        {
+            QString message = tr("File '%1' cannot be converted to PDF. The conversion needs Microsoft Office or LibreOffice installed on this computer.").arg(displayName);
+            for (const QString& detail : { microsoftOfficeErrors[i], libreOfficeErrors[i] })
+            {
+                if (!detail.isEmpty())
+                {
+                    message += QString("\n\n%1").arg(detail);
+                }
+            }
+            (*errorMessages)[i] = message;
+        }
+
+        outputFileNames[i].clear();
+    }
+
+    return outputFileNames;
 }
 
 bool DocumentConverter::convertText(const QString& fileName, const QString& outputFileName, QString* errorMessage)
@@ -201,46 +289,66 @@ bool DocumentConverter::convertText(const QString& fileName, const QString& outp
     return true;
 }
 
-bool DocumentConverter::convertByMicrosoftOffice(Kind kind, const QString& fileName, const QString& outputFileName, QString* errorMessage)
+void DocumentConverter::convertByMicrosoftOffice(Kind kind, const QStringList& fileNames, const QStringList& outputFileNames, QString* errorMessage)
 {
-    // The office application is driven by its automation interface. The script is passed
-    // as a command (not as a file), the file names are passed by the environment, so no
-    // quoting of the file names is needed.
+    // The office application is driven by its automation interface, it is started once
+    // for all the files. The script is passed as a command (not as a file), the file names
+    // are passed by the environment (separated by '|', which can't be in a file name on
+    // Windows), so no quoting of the file names is needed. A file, which can't be opened,
+    // does not stop the conversion of the other files.
     QString script;
     switch (kind)
     {
         case Kind::TextDocument:
             script = "$a = New-Object -ComObject Word.Application; "
                      "try { $a.Visible = $false; $a.DisplayAlerts = 0; "
-                     "$d = $a.Documents.Open($env:PDFILER_INPUT, $false, $true); "
-                     "$d.ExportAsFixedFormat($env:PDFILER_OUTPUT, 17); $d.Close($false) } "
+                     "for ($i = 0; $i -lt $in.Count; $i++) { try { "
+                     "$d = $a.Documents.Open($in[$i], $false, $true); "
+                     "$d.ExportAsFixedFormat($out[$i], 17); $d.Close($false) "
+                     "} catch { Write-Output $_.Exception.Message } } } "
                      "finally { $a.Quit() }";
             break;
 
         case Kind::Spreadsheet:
             script = "$a = New-Object -ComObject Excel.Application; "
                      "try { $a.Visible = $false; $a.DisplayAlerts = $false; "
-                     "$w = $a.Workbooks.Open($env:PDFILER_INPUT, 0, $true); "
-                     "$w.ExportAsFixedFormat(0, $env:PDFILER_OUTPUT); $w.Close($false) } "
+                     "for ($i = 0; $i -lt $in.Count; $i++) { try { "
+                     "$w = $a.Workbooks.Open($in[$i], 0, $true); "
+                     "$w.ExportAsFixedFormat(0, $out[$i]); $w.Close($false) "
+                     "} catch { Write-Output $_.Exception.Message } } } "
                      "finally { $a.Quit() }";
             break;
 
         case Kind::Presentation:
             script = "$a = New-Object -ComObject PowerPoint.Application; "
-                     "try { $p = $a.Presentations.Open($env:PDFILER_INPUT, -1, 0, 0); "
-                     "$p.SaveAs($env:PDFILER_OUTPUT, 32); $p.Close() } "
+                     "try { for ($i = 0; $i -lt $in.Count; $i++) { try { "
+                     "$p = $a.Presentations.Open($in[$i], -1, 0, 0); "
+                     "$p.SaveAs($out[$i], 32); $p.Close() "
+                     "} catch { Write-Output $_.Exception.Message } } } "
                      "finally { $a.Quit() }";
             break;
 
         default:
-            return false;
+            return;
     }
 
-    script = "$ErrorActionPreference = 'Stop'; " + script;
+    script = "$ErrorActionPreference = 'Stop'; "
+             "$in = $env:PDFILER_INPUTS -split '\\|'; $out = $env:PDFILER_OUTPUTS -split '\\|'; " + script;
+
+    QStringList nativeFileNames;
+    QStringList nativeOutputFileNames;
+    for (const QString& fileName : fileNames)
+    {
+        nativeFileNames << QDir::toNativeSeparators(fileName);
+    }
+    for (const QString& outputFileName : outputFileNames)
+    {
+        nativeOutputFileNames << QDir::toNativeSeparators(outputFileName);
+    }
 
     QProcessEnvironment environment = QProcessEnvironment::systemEnvironment();
-    environment.insert("PDFILER_INPUT", QDir::toNativeSeparators(fileName));
-    environment.insert("PDFILER_OUTPUT", QDir::toNativeSeparators(outputFileName));
+    environment.insert("PDFILER_INPUTS", nativeFileNames.join(QChar('|')));
+    environment.insert("PDFILER_OUTPUTS", nativeOutputFileNames.join(QChar('|')));
 
     QProcess process;
     process.setProcessEnvironment(environment);
@@ -250,24 +358,24 @@ bool DocumentConverter::convertByMicrosoftOffice(Kind kind, const QString& fileN
     if (!process.waitForStarted(10000))
     {
         *errorMessage = tr("Microsoft Office: %1").arg(process.errorString());
-        return false;
+        return;
     }
 
-    if (!process.waitForFinished(180000))
+    // Each file has 3 minutes at most
+    const int timeout = int(qMin<qsizetype>(180000 * fileNames.size(), 1800000));
+    if (!process.waitForFinished(timeout))
     {
         process.kill();
         process.waitForFinished(5000);
         *errorMessage = tr("Microsoft Office: the conversion took too long and was stopped.");
-        return false;
+        return;
     }
 
-    if (process.exitStatus() != QProcess::NormalExit || process.exitCode() != 0)
+    const QString output = QString::fromLocal8Bit(process.readAll()).trimmed();
+    if (process.exitStatus() != QProcess::NormalExit || process.exitCode() != 0 || !output.isEmpty())
     {
-        *errorMessage = tr("Microsoft Office: %1").arg(QString::fromLocal8Bit(process.readAll()).trimmed());
-        return false;
+        *errorMessage = tr("Microsoft Office: %1").arg(output);
     }
-
-    return true;
 }
 
 QString DocumentConverter::findLibreOffice()
@@ -299,52 +407,96 @@ QString DocumentConverter::findLibreOffice()
     return QString();
 }
 
-bool DocumentConverter::convertByLibreOffice(const QString& fileName, const QString& outputFileName, QString* errorMessage)
+void DocumentConverter::convertByLibreOffice(const QStringList& fileNames, const QStringList& outputFileNames, QString* errorMessage)
 {
     const QString program = findLibreOffice();
     if (program.isEmpty())
     {
         *errorMessage = tr("LibreOffice: not installed.");
-        return false;
+        return;
     }
 
-    // LibreOffice writes the file <base name of the source>.pdf into the output directory.
-    // It runs with its own profile, so it is not blocked by a running instance of the user.
-    const QString outputDirectory = QFileInfo(outputFileName).absolutePath();
-    QTemporaryDir profileDirectory;
-
-    QStringList arguments = { "--headless", "--norestore", "--nolockcheck", "--convert-to", "pdf", "--outdir", outputDirectory };
-    if (profileDirectory.isValid())
+    // LibreOffice writes the file <base name of the source>.pdf into the output directory,
+    // so the files converted at once must have different base names. Each run converts
+    // all files with different base names and the converted files are moved to their place.
+    std::vector<qsizetype> remaining;
+    for (qsizetype i = 0; i < fileNames.size(); ++i)
     {
-        arguments.prepend(QString("-env:UserInstallation=%1").arg(QString::fromUtf8(QUrl::fromLocalFile(profileDirectory.path()).toEncoded())));
+        remaining.push_back(i);
     }
-    arguments << fileName;
 
-    QProcess process;
-    process.setProcessChannelMode(QProcess::MergedChannels);
-    process.start(program, arguments);
-
-    if (!process.waitForStarted(10000))
+    while (!remaining.empty())
     {
-        *errorMessage = tr("LibreOffice: %1").arg(process.errorString());
-        return false;
-    }
+        std::vector<qsizetype> batch;
+        std::vector<qsizetype> postponed;
+        QSet<QString> baseNames;
+        for (qsizetype i : remaining)
+        {
+            const QString baseName = QFileInfo(fileNames[i]).completeBaseName().toLower();
+            if (baseNames.contains(baseName))
+            {
+                postponed.push_back(i);
+            }
+            else
+            {
+                baseNames.insert(baseName);
+                batch.push_back(i);
+            }
+        }
+        remaining = std::move(postponed);
 
-    if (!process.waitForFinished(180000))
-    {
-        process.kill();
-        process.waitForFinished(5000);
-        *errorMessage = tr("LibreOffice: the conversion took too long and was stopped.");
-        return false;
-    }
+        // LibreOffice runs with its own profile, so it is not blocked by a running instance of the user
+        QTemporaryDir outputDirectory;
+        QTemporaryDir profileDirectory;
+        if (!outputDirectory.isValid())
+        {
+            *errorMessage = tr("LibreOffice: the temporary directory cannot be created.");
+            return;
+        }
 
-    if (process.exitStatus() != QProcess::NormalExit || process.exitCode() != 0 || !QFileInfo::exists(outputFileName))
-    {
-        *errorMessage = tr("LibreOffice: %1").arg(QString::fromLocal8Bit(process.readAll()).trimmed());
-        return false;
-    }
+        QStringList arguments = { "--headless", "--norestore", "--nolockcheck", "--convert-to", "pdf", "--outdir", outputDirectory.path() };
+        if (profileDirectory.isValid())
+        {
+            arguments.prepend(QString("-env:UserInstallation=%1").arg(QString::fromUtf8(QUrl::fromLocalFile(profileDirectory.path()).toEncoded())));
+        }
+        for (qsizetype i : batch)
+        {
+            arguments << fileNames[i];
+        }
 
-    return true;
+        QProcess process;
+        process.setProcessChannelMode(QProcess::MergedChannels);
+        process.start(program, arguments);
+
+        if (!process.waitForStarted(10000))
+        {
+            *errorMessage = tr("LibreOffice: %1").arg(process.errorString());
+            return;
+        }
+
+        // Each file has 3 minutes at most
+        const int timeout = int(qMin<qsizetype>(180000 * qsizetype(batch.size()), 1800000));
+        if (!process.waitForFinished(timeout))
+        {
+            process.kill();
+            process.waitForFinished(5000);
+            *errorMessage = tr("LibreOffice: the conversion took too long and was stopped.");
+            return;
+        }
+
+        const QString output = QString::fromLocal8Bit(process.readAll()).trimmed();
+        for (qsizetype i : batch)
+        {
+            const QString convertedFileName = QDir(outputDirectory.path()).filePath(QFileInfo(fileNames[i]).completeBaseName() + ".pdf");
+            if (!QFile::exists(convertedFileName) || !QFile::rename(convertedFileName, outputFileNames[i]))
+            {
+                if (!QFile::exists(convertedFileName) || !QFile::copy(convertedFileName, outputFileNames[i]))
+                {
+                    *errorMessage = tr("LibreOffice: %1").arg(output);
+                }
+            }
+        }
+    }
 }
 
 }   // namespace pdfpagemaster

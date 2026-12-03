@@ -85,6 +85,10 @@
 #include <QStandardPaths>
 #include <QTimer>
 #include <QHBoxLayout>
+#include <QProgressDialog>
+#include <QEventLoop>
+#include <QFutureWatcher>
+#include <QPushButton>
 #include <QDate>
 #include <QDir>
 #include <QRegularExpression>
@@ -1659,30 +1663,279 @@ void MainWindow::on_actionAddDocuments_triggered()
 
 void MainWindow::addFiles(const QStringList& fileNames)
 {
+    addSourceFiles(fileNames, m_model->rowCount(QModelIndex()));
+}
+
+/// Document read (and converted, if it is an office document) in the background
+struct SourceDocumentLoadResult
+{
+    QString fileName;               ///< File, which was read (the converted PDF for office documents)
+    pdf::PDFDocument document;
+    pdf::PDFDocumentReader::Result result = pdf::PDFDocumentReader::Result::Failed;
+    QString errorMessage;
+    bool isPasswordRequired = false;
+};
+
+static SourceDocumentLoadResult loadSourceDocument(const QString& fileName)
+{
+    SourceDocumentLoadResult loadResult;
+    loadResult.fileName = fileName;
+
+    if (DocumentConverter::isConvertible(QFileInfo(fileName).suffix()))
+    {
+        QString conversionError;
+        const QString convertedFileName = DocumentConverter::convertToPdf(fileName, &conversionError);
+        if (convertedFileName.isEmpty())
+        {
+            loadResult.errorMessage = conversionError;
+            return loadResult;
+        }
+        loadResult.fileName = convertedFileName;
+    }
+
+    // The password can be asked only in the main thread, the document is read again there
+    bool isPasswordRequired = false;
+    auto queryPassword = [&isPasswordRequired](bool* ok)
+    {
+        *ok = false;
+        isPasswordRequired = true;
+        return QString();
+    };
+
+    pdf::PDFDocumentReader reader(nullptr, queryPassword, true, false);
+    loadResult.document = reader.readFromFile(loadResult.fileName);
+    loadResult.result = reader.getReadingResult();
+    loadResult.errorMessage = reader.getErrorMessage();
+    loadResult.isPasswordRequired = isPasswordRequired;
+    return loadResult;
+}
+
+int MainWindow::addSourceFiles(const QStringList& fileNames, int insertRow, const std::vector<pdf::PDFInteger>& pages)
+{
+    if (m_isExporting || fileNames.isEmpty())
+    {
+        return 0;
+    }
+
+    if (m_isAddingFiles)
+    {
+        // Files sent while other files are being loaded (for example by another start
+        // of the application) are added after them, at the end of the workspace
+        QTimer::singleShot(300, this, [this, fileNames]() { addSourceFiles(fileNames, m_model->rowCount(QModelIndex())); });
+        return 0;
+    }
+    pdf::PDFTemporaryValueChange addingGuard(&m_isAddingFiles, true);
+
+    insertRow = qBound(0, insertRow, m_model->rowCount(QModelIndex()));
+
+    // The window shows, which file is being read; the main window stays responsive
+    QProgressDialog progressDialog(tr("Loading the files..."), tr("Stop"), 0, int(fileNames.size()), this);
+    progressDialog.setWindowTitle(tr("Add Files"));
+    progressDialog.setWindowModality(Qt::WindowModal);
+    progressDialog.setMinimumDuration(0);
+    progressDialog.setAutoClose(false);
+    progressDialog.setAutoReset(false);
+    progressDialog.setMinimumWidth(pdf::PDFWidgetUtils::scaleDPI_x(this, 420));
+    progressDialog.setValue(0);
+
+    QStringList failures;
+    int insertedCount = 0;
+    int processedCount = 0;
+
+    // Office documents are converted first, all together: the office application
+    // is started only once for all of them (the start takes most of the time)
+    std::map<QString, std::pair<QString, QString>> conversions;
+    QStringList convertibleFileNames;
     for (const QString& fileName : fileNames)
     {
-        const QFileInfo fileInfo(fileName);
-        const QString suffix = fileInfo.suffix().toLower();
-
-        if (suffix == QLatin1String("pdf") || DocumentConverter::isConvertible(suffix))
+        if (DocumentConverter::isConvertible(QFileInfo(fileName).suffix()) && QFileInfo::exists(fileName) && !convertibleFileNames.contains(fileName))
         {
-            if (!insertDocument(fileName, QModelIndex()))
-            {
-                break;
-            }
-        }
-        else if (m_model->insertImage(fileName, QModelIndex()) != -1)
-        {
-            m_settings.directory = fileInfo.absolutePath();
-            addRecentSourceFile(fileName);
-        }
-        else
-        {
-            QMessageBox::warning(this, tr("Add Files"), tr("File '%1' is not a supported document or image.").arg(fileInfo.fileName()));
+            convertibleFileNames << fileName;
         }
     }
 
+    if (!convertibleFileNames.isEmpty())
+    {
+        progressDialog.setLabelText(tr("Converting %1 document(s) to PDF...\nThe office program is being started, this can take some seconds.").arg(convertibleFileNames.size()));
+        progressDialog.setRange(0, 0);
+        QApplication::processEvents();
+        QApplication::setOverrideCursor(Qt::WaitCursor);
+
+        using ConversionResult = std::pair<QStringList, QStringList>;
+        QFutureWatcher<ConversionResult> watcher;
+        QEventLoop eventLoop;
+        connect(&watcher, &QFutureWatcher<ConversionResult>::finished, &eventLoop, &QEventLoop::quit);
+        watcher.setFuture(QtConcurrent::run([convertibleFileNames]()
+        {
+            QStringList errorMessages;
+            QStringList outputFileNames = DocumentConverter::convertToPdf(convertibleFileNames, &errorMessages);
+            return ConversionResult(outputFileNames, errorMessages);
+        }));
+        if (!watcher.isFinished())
+        {
+            eventLoop.exec();
+        }
+
+        const ConversionResult conversionResult = watcher.result();
+        for (qsizetype i = 0; i < convertibleFileNames.size(); ++i)
+        {
+            conversions[convertibleFileNames[i]] = { conversionResult.first.value(i), conversionResult.second.value(i) };
+        }
+
+        QApplication::restoreOverrideCursor();
+        progressDialog.setRange(0, int(fileNames.size()));
+    }
+
+    for (const QString& fileName : fileNames)
+    {
+        if (progressDialog.wasCanceled())
+        {
+            break;
+        }
+
+        const QFileInfo fileInfo(fileName);
+        const QString suffix = fileInfo.suffix().toLower();
+        const bool isConvertible = DocumentConverter::isConvertible(suffix);
+
+        progressDialog.setLabelText(tr("Loading the file %1 of %2:\n%3").arg(processedCount + 1).arg(fileNames.size()).arg(fileInfo.fileName()));
+        progressDialog.setValue(processedCount);
+        QApplication::processEvents();
+        ++processedCount;
+
+        if (!fileInfo.exists())
+        {
+            failures << tr("%1 - the file does not exist.").arg(fileInfo.fileName());
+            continue;
+        }
+
+        if (suffix != QLatin1String("pdf") && !isConvertible)
+        {
+            // Images are inserted directly
+            if (m_model->insertImage(fileName, insertRow) != -1)
+            {
+                m_settings.directory = fileInfo.absolutePath();
+                addRecentSourceFile(fileName);
+                ++insertRow;
+                ++insertedCount;
+            }
+            else
+            {
+                failures << tr("%1 - the file is not a supported document or image.").arg(fileInfo.fileName());
+            }
+            continue;
+        }
+
+        // Office document is read from its converted copy
+        QString documentFileName = fileName;
+        if (isConvertible)
+        {
+            const std::pair<QString, QString>& conversion = conversions[fileName];
+            if (conversion.first.isEmpty())
+            {
+                failures << tr("%1 - %2").arg(fileInfo.fileName(), conversion.second.isEmpty() ? tr("the file cannot be converted to PDF.") : conversion.second);
+                continue;
+            }
+            documentFileName = conversion.first;
+        }
+
+        QApplication::setOverrideCursor(Qt::WaitCursor);
+
+        // The document is read in the background, the window is repainted meanwhile
+        QFutureWatcher<SourceDocumentLoadResult> watcher;
+        QEventLoop eventLoop;
+        connect(&watcher, &QFutureWatcher<SourceDocumentLoadResult>::finished, &eventLoop, &QEventLoop::quit);
+        watcher.setFuture(QtConcurrent::run(loadSourceDocument, documentFileName));
+        if (!watcher.isFinished())
+        {
+            eventLoop.exec();
+        }
+        SourceDocumentLoadResult loadResult = watcher.result();
+
+        QApplication::restoreOverrideCursor();
+
+        if (loadResult.isPasswordRequired && loadResult.result != pdf::PDFDocumentReader::Result::OK)
+        {
+            // Document protected by a password, the user is asked for it
+            auto queryPassword = [this, &fileInfo](bool* ok)
+            {
+                *ok = false;
+                return QInputDialog::getText(this, tr("Encrypted document"), tr("Enter password to access document '%1'").arg(fileInfo.fileName()), QLineEdit::Password, QString(), ok);
+            };
+
+            pdf::PDFDocumentReader reader(nullptr, queryPassword, true, false);
+            loadResult.document = reader.readFromFile(loadResult.fileName);
+            loadResult.result = reader.getReadingResult();
+            loadResult.errorMessage = reader.getErrorMessage();
+        }
+
+        if (loadResult.result == pdf::PDFDocumentReader::Result::Cancelled)
+        {
+            failures << tr("%1 - the password was not entered.").arg(fileInfo.fileName());
+            continue;
+        }
+
+        if (loadResult.result != pdf::PDFDocumentReader::Result::OK)
+        {
+            const QString reason = loadResult.errorMessage.isEmpty() ? tr("the file cannot be read.") : loadResult.errorMessage;
+            failures << tr("%1 - %2").arg(fileInfo.fileName(), reason);
+            continue;
+        }
+
+        const pdf::PDFSecurityHandler* securityHandler = loadResult.document.getStorage().getSecurityHandler();
+        if (!securityHandler->isAllowed(pdf::PDFSecurityHandler::Permission::Assemble) &&
+            !securityHandler->isAllowed(pdf::PDFSecurityHandler::Permission::Modify))
+        {
+            failures << tr("%1 - the document is protected: its author does not permit to assemble or to change its pages.").arg(fileInfo.fileName());
+            continue;
+        }
+
+        if (loadResult.document.getCatalog()->getPageCount() == 0)
+        {
+            failures << tr("%1 - the document has no pages.").arg(fileInfo.fileName());
+            continue;
+        }
+
+        if (m_model->insertDocument(loadResult.fileName, qMove(loadResult.document), insertRow, pages) == -1)
+        {
+            failures << tr("%1 - the document cannot be added.").arg(fileInfo.fileName());
+            continue;
+        }
+
+        m_settings.directory = fileInfo.absolutePath();
+        if (!loadResult.fileName.startsWith(QDir::tempPath()))
+        {
+            // Converted documents are temporary files, they are not offered as recent files
+            addRecentSourceFile(fileName);
+        }
+
+        ++insertRow;
+        ++insertedCount;
+    }
+
+    const bool wasCanceled = progressDialog.wasCanceled();
+    progressDialog.close();
     updateActions();
+
+    const int notProcessedCount = int(fileNames.size()) - processedCount;
+    if (!failures.isEmpty() || wasCanceled)
+    {
+        QString message = tr("Files added: %1 of %2.").arg(insertedCount).arg(fileNames.size());
+        if (!failures.isEmpty())
+        {
+            message += QString("\n\n") + tr("These files were not added:") + QString("\n") + failures.join(QChar('\n'));
+        }
+        if (wasCanceled && notProcessedCount > 0)
+        {
+            message += QString("\n\n") + tr("The loading was stopped, %1 file(s) were not read.").arg(notProcessedCount);
+        }
+        QMessageBox::warning(this, tr("Add Files"), message);
+    }
+    else if (insertedCount > 0)
+    {
+        statusBar()->showMessage(tr("Files added: %1.").arg(insertedCount), 4000);
+    }
+
+    return insertedCount;
 }
 
 void MainWindow::onMappedActionTriggered(int actionId)
@@ -1828,6 +2081,47 @@ void MainWindow::onExportFinished()
     }
 
     statusBar()->showMessage(tr("%1 document(s) exported.").arg(result.writtenFiles.size()), 5000);
+
+    if (result.writtenFiles.isEmpty())
+    {
+        return;
+    }
+
+    // Result of the saving, the user chooses what to do next
+    const bool isSingleFile = result.writtenFiles.size() == 1;
+    const QString firstFileName = result.writtenFiles.front();
+    const QString directory = QFileInfo(firstFileName).absolutePath();
+
+    QMessageBox messageBox(this);
+    messageBox.setIcon(QMessageBox::Information);
+    messageBox.setWindowTitle(tr("Saved"));
+    if (isSingleFile)
+    {
+        messageBox.setText(tr("The PDF was saved."));
+        messageBox.setInformativeText(QDir::toNativeSeparators(firstFileName));
+    }
+    else
+    {
+        messageBox.setText(tr("%1 PDF files were saved.").arg(result.writtenFiles.size()));
+        messageBox.setInformativeText(tr("Folder: %1").arg(QDir::toNativeSeparators(directory)));
+    }
+
+    QPushButton* openButton = messageBox.addButton(isSingleFile ? tr("Open the PDF and Close") : tr("Open the Folder and Close"), QMessageBox::AcceptRole);
+    QPushButton* closeButton = messageBox.addButton(tr("Close PDF Tools"), QMessageBox::DestructiveRole);
+    QPushButton* continueButton = messageBox.addButton(tr("Continue Here"), QMessageBox::RejectRole);
+    messageBox.setDefaultButton(openButton);
+    messageBox.setEscapeButton(continueButton);
+    messageBox.exec();
+
+    if (messageBox.clickedButton() == openButton)
+    {
+        QDesktopServices::openUrl(QUrl::fromLocalFile(isSingleFile ? firstFileName : directory));
+        close();
+    }
+    else if (messageBox.clickedButton() == closeButton)
+    {
+        close();
+    }
 }
 
 void MainWindow::onClearRecentTriggered()
@@ -2477,34 +2771,18 @@ bool MainWindow::dropWorkspaceExternalMimeData(const QMimeData* mimeData, int in
 
     int unsupportedCount = 0;
     const QList<QUrl> urls = getSupportedWorkspaceDropUrls(mimeData, &unsupportedCount);
+    QStringList fileNames;
     for (const QUrl& url : urls)
     {
-        const QString fileName = url.toLocalFile();
-        const QString suffix = QFileInfo(fileName).suffix().toLower();
-        bool ok = false;
-        if (suffix == QLatin1String("pdf") || DocumentConverter::isConvertible(suffix))
-        {
-            ok = insertDocument(fileName, insertSourceRow);
-        }
-        else
-        {
-            ok = m_model->insertImage(fileName, insertSourceRow) != -1;
-            if (ok)
-            {
-                m_settings.directory = QFileInfo(fileName).absolutePath();
-                addRecentSourceFile(fileName);
-            }
-        }
+        fileNames << url.toLocalFile();
+    }
 
-        if (ok)
-        {
-            inserted = true;
-            ++insertSourceRow;
-        }
-        else
-        {
-            break;
-        }
+    if (!fileNames.isEmpty())
+    {
+        // The files are loaded after the drop is finished (a window opened during
+        // the drop would block the application, from which the files were dragged)
+        QTimer::singleShot(0, this, [this, fileNames, insertSourceRow]() { addSourceFiles(fileNames, insertSourceRow); });
+        inserted = true;
     }
 
     if (unsupportedCount > 0)
@@ -2533,92 +2811,7 @@ bool MainWindow::insertDocument(const QString& fileName, const QModelIndex& inse
 
 bool MainWindow::insertDocument(const QString& fileName, int insertRow, const std::vector<pdf::PDFInteger>& pages)
 {
-    if (m_isExporting)
-    {
-        return false;
-    }
-
-    if (DocumentConverter::isConvertible(QFileInfo(fileName).suffix()))
-    {
-        // Documents of other formats (office documents, text) are converted to PDF first
-        statusBar()->showMessage(tr("Converting '%1' to PDF...").arg(QFileInfo(fileName).fileName()));
-        QApplication::setOverrideCursor(Qt::WaitCursor);
-        QApplication::processEvents(QEventLoop::ExcludeUserInputEvents);
-
-        QString conversionError;
-        const QString convertedFileName = DocumentConverter::convertToPdf(fileName, &conversionError);
-
-        QApplication::restoreOverrideCursor();
-        statusBar()->clearMessage();
-
-        if (convertedFileName.isEmpty())
-        {
-            QMessageBox::critical(this, tr("Error"), conversionError);
-            return false;
-        }
-
-        const QString directory = QFileInfo(fileName).absolutePath();
-        const bool isConvertedDocumentInserted = insertDocument(convertedFileName, insertRow, pages);
-        m_settings.directory = directory;
-        return isConvertedDocumentInserted;
-    }
-
-    bool isDocumentInserted = true;
-
-    QFileInfo fileInfo(fileName);
-
-    auto queryPassword = [this, &fileInfo](bool* ok)
-    {
-        *ok = false;
-        return QInputDialog::getText(this, tr("Encrypted document"), tr("Enter password to access document '%1'").arg(fileInfo.fileName()), QLineEdit::Password, QString(), ok);
-    };
-
-    m_settings.directory = fileInfo.dir().absolutePath();
-
-    pdf::PDFDocumentReader reader(nullptr, qMove(queryPassword), true, false);
-    pdf::PDFDocument document = reader.readFromFile(fileName);
-
-    QString errorMessage = reader.getErrorMessage();
-    pdf::PDFDocumentReader::Result result = reader.getReadingResult();
-    if (result == pdf::PDFDocumentReader::Result::OK)
-    {
-        const pdf::PDFSecurityHandler* securityHandler = document.getStorage().getSecurityHandler();
-        if (securityHandler->isAllowed(pdf::PDFSecurityHandler::Permission::Assemble) ||
-            securityHandler->isAllowed(pdf::PDFSecurityHandler::Permission::Modify))
-        {
-            if (m_model->insertDocument(fileName, qMove(document), insertRow, pages) == -1)
-            {
-                isDocumentInserted = false;
-                QMessageBox::critical(this, tr("Error"), tr("Document '%1' is already in the workspace.").arg(fileInfo.fileName()));
-            }
-        }
-        else
-        {
-            isDocumentInserted = false;
-            QMessageBox::critical(this, tr("Error"), tr("Document security doesn't permit to organize pages."));
-        }
-    }
-    else if (result == pdf::PDFDocumentReader::Result::Failed)
-    {
-        isDocumentInserted = false;
-        QMessageBox::critical(this, tr("Error"), errorMessage);
-    }
-    else if (result == pdf::PDFDocumentReader::Result::Cancelled)
-    {
-        isDocumentInserted = false;
-    }
-    else
-    {
-        Q_ASSERT(false);
-    }
-
-    if (isDocumentInserted && !fileName.startsWith(QDir::tempPath()))
-    {
-        // Converted documents are temporary files, they are not offered as recent files
-        addRecentSourceFile(fileName);
-    }
-
-    return isDocumentInserted;
+    return addSourceFiles({ fileName }, insertRow, pages) == 1;
 }
 
 bool MainWindow::insertDocument(const QString& fileName, const QModelIndex& insertIndex, const std::vector<pdf::PDFInteger>& pages)
@@ -4251,15 +4444,8 @@ void MainWindow::performOperation(Operation operation)
             {
                 QModelIndexList indexes = getSelectedRows();
                 QModelIndex insertIndex = !indexes.isEmpty() ? indexes.front() : QModelIndex();
-
-                for (const QString& fileName : fileNames)
-                {
-                    if (!insertDocument(fileName, insertIndex))
-                    {
-                        break;
-                    }
-                    insertIndex = insertIndex.sibling(insertIndex.row() + 1, insertIndex.column());
-                }
+                const int insertRow = insertIndex.isValid() ? insertIndex.row() + 1 : m_model->rowCount(QModelIndex());
+                addSourceFiles(fileNames, insertRow);
             }
             break;
         }

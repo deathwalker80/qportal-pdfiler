@@ -178,12 +178,9 @@ int PageItemModel::insertDocument(QString fileName, pdf::PDFDocument document, i
     auto it = std::find_if(m_documents.cbegin(), m_documents.cend(), [&](const auto& item) { return item.second.fileName == fileName; });
     if (it != m_documents.cend())
     {
-        if (!pages.empty())
-        {
-            createDocumentGroup(it->first, insertRow, pages);
-            return it->first;
-        }
-        return -1;
+        // The same document can be added more times (for example to repeat its pages)
+        createDocumentGroup(it->first, insertRow, pages);
+        return it->first;
     }
 
     int newIndex = 1;

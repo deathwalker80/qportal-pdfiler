@@ -246,6 +246,16 @@ private:
     bool dropWorkspaceExternalMimeData(const QMimeData* mimeData, int insertSourceRow);
     bool dropWorkspaceInternalMimeData(const QMimeData* mimeData, int insertSourceRow);
     bool insertDocument(const QString& fileName, int insertRow, const std::vector<pdf::PDFInteger>& pages = {});
+
+    /// Adds the files (PDF documents, office documents, images) into the workspace.
+    /// The documents are read and converted in the background, a progress window
+    /// is displayed, the files, which cannot be added, are listed at the end
+    /// (the other files are added).
+    /// \param fileNames Files
+    /// \param insertRow Row of the workspace, where the first file is inserted
+    /// \param pages Pages of the documents to be inserted (all pages, if empty)
+    /// \returns Number of the inserted files
+    int addSourceFiles(const QStringList& fileNames, int insertRow, const std::vector<pdf::PDFInteger>& pages = {});
     void setExportInProgress(bool inProgress);
     void hideExportProgress();
 
@@ -289,6 +299,7 @@ private:
     QProgressBar* m_exportProgressBar;
     QLabel* m_exportProgressLabel;
     QFutureWatcher<ExportResult>* m_exportWatcher;
+    bool m_isAddingFiles = false;
     QLabel* m_dropFeedbackLabel;
     QFrame* m_dropInsertionMarker;
     QWidget* m_dropFeedbackViewport;

@@ -56,6 +56,14 @@ public:
     /// \param[out] errorMessage Error message, if the conversion fails
     static QString convertToPdf(const QString& fileName, QString* errorMessage);
 
+    /// Converts more files to PDF at once: the office application is started only
+    /// once for all files of the same kind (starting it takes most of the time).
+    /// Returns the file names of the created PDF documents in the order of the
+    /// source files, an empty string for a file, which was not converted.
+    /// \param fileNames Source files
+    /// \param[out] errorMessages Error messages (in the order of the source files, empty for converted files)
+    static QStringList convertToPdf(const QStringList& fileNames, QStringList* errorMessages);
+
 private:
     enum class Kind
     {
@@ -70,8 +78,8 @@ private:
     static Kind getKind(const QString& suffix);
     static QString getOutputFileName(const QString& fileName);
     static bool convertText(const QString& fileName, const QString& outputFileName, QString* errorMessage);
-    static bool convertByMicrosoftOffice(Kind kind, const QString& fileName, const QString& outputFileName, QString* errorMessage);
-    static bool convertByLibreOffice(const QString& fileName, const QString& outputFileName, QString* errorMessage);
+    static void convertByMicrosoftOffice(Kind kind, const QStringList& fileNames, const QStringList& outputFileNames, QString* errorMessage);
+    static void convertByLibreOffice(const QStringList& fileNames, const QStringList& outputFileNames, QString* errorMessage);
     static QString findLibreOffice();
 };
 
