@@ -42,6 +42,8 @@
 #include <QApplication>
 #include <QTimer>
 #include <QFrame>
+#include <QFuture>
+#include <QtConcurrent/QtConcurrent>
 
 #include "pdfdbgheap.h"
 
@@ -447,13 +449,26 @@ void PDFWelcomePage::startPdfTool(const QStringList& arguments)
         return;
     }
 
-    if (!QFileInfo::exists(program) || !QProcess::startDetached(program, arguments))
+    if (!QFileInfo::exists(program))
     {
         QMessageBox::critical(m_mainWindow, tr("Error"), tr("The tool for merging and splitting of PDF documents cannot be started (%1).").arg(QDir::toNativeSeparators(program)));
         return;
     }
 
+    // The message is displayed first. The process is started in the background, because
+    // the start can take some seconds (for example, when the program is checked by the antivirus)
+    // and the window must not freeze meanwhile.
     showToolStartingMessage();
+
+    QtConcurrent::run([program, arguments]() { return QProcess::startDetached(program, arguments); })
+        .then(this, [this, program](bool isStarted)
+    {
+        if (!isStarted)
+        {
+            hideToolStartingMessage();
+            QMessageBox::critical(m_mainWindow, tr("Error"), tr("The tool for merging and splitting of PDF documents cannot be started (%1).").arg(QDir::toNativeSeparators(program)));
+        }
+    });
 }
 
 void PDFWelcomePage::showToolStartingMessage()
@@ -496,6 +511,7 @@ void PDFWelcomePage::showToolStartingMessage()
     QApplication::setOverrideCursor(Qt::WaitCursor);
 
     m_toolStartingTicks = 0;
+    m_isToolCheckRunning = false;
     m_toolStartingTimer->start();
 }
 
@@ -523,12 +539,27 @@ void PDFWelcomePage::onToolStartingTimer()
         return;
     }
 
-    // The window of the tool answers, when it is displayed
-    PDFSingleInstance toolInstance("pagemaster", nullptr);
-    if (m_toolStartingTicks >= MIN_TICKS && toolInstance.isAnyInstanceRunning())
+    if (m_toolStartingTicks < MIN_TICKS || m_isToolCheckRunning)
     {
-        hideToolStartingMessage();
+        return;
     }
+
+    // The window of the tool answers, when it is displayed. The question waits
+    // for the answer of the tool, so it is asked in the background and this window
+    // does not freeze, while the tool is busy.
+    m_isToolCheckRunning = true;
+    QtConcurrent::run([]()
+    {
+        PDFSingleInstance toolInstance("pagemaster", nullptr);
+        return toolInstance.isAnyInstanceRunning();
+    }).then(this, [this](bool isRunning)
+    {
+        m_isToolCheckRunning = false;
+        if (isRunning)
+        {
+            hideToolStartingMessage();
+        }
+    });
 }
 
 }   // namespace pdfviewer

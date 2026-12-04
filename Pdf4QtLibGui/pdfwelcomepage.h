@@ -94,6 +94,7 @@ private:
     QWidget* m_toolStartingWidget = nullptr;
     QTimer* m_toolStartingTimer = nullptr;
     int m_toolStartingTicks = 0;
+    bool m_isToolCheckRunning = false;
     QAction* m_newDocumentAction;
     QAction* m_createPdfAction;
     QAction* m_mergePdfAction;
