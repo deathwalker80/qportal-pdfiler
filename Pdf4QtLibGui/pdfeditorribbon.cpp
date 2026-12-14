@@ -272,7 +272,7 @@ void PDFEditorRibbon::createFilePage()
     PDFRibbonPage* page = m_ribbon->addPage(tr("File"));
 
     PDFRibbonGroup* documentGroup = page->addGroup(tr("Document"));
-    documentGroup->addLargeAction(findAction("actionNewDocument"), tr("New"), tr("Creates a new empty document (A4). The file of the document is chosen first."));
+    documentGroup->addLargeAction(findAction("actionNewDocument"), tr("New"), tr("Creates a new empty document (A4). The file name is requested on the first save."));
     documentGroup->addLargeAction(getAction(PDFActionManager::Open), tr("Open"), tr("Opens a PDF document from the computer or from a network folder."));
 
     QList<QAction*> recentFileActions;

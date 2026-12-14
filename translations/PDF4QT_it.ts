@@ -19797,6 +19797,35 @@ Vuoi sostituirlo?</translation>
         <name>pdfpagemaster::MainWindow</name>
         <message>
             <location line="+0" />
+            <source>%1 - the document is protected and you chose not to add it.</source>
+            <translation>%1 - il documento è protetto e hai scelto di non aggiungerlo.</translation>
+        </message>
+        <message>
+            <location line="+0" />
+            <source>Do Not Add</source>
+            <translation>Non aggiungere</translation>
+        </message>
+        <message>
+            <location line="+0" />
+            <source>Add Anyway</source>
+            <translation>Aggiungi lo stesso</translation>
+        </message>
+        <message>
+            <location line="+0" />
+            <source>The document &apos;%1&apos; is protected: its author does not permit to assemble or to change its pages.
+
+Do you want to add it anyway?</source>
+            <translation>Il documento &apos;%1&apos; è protetto: l&apos;autore non consente di unirlo o di modificarne le pagine.
+
+Vuoi aggiungerlo lo stesso?</translation>
+        </message>
+        <message>
+            <location line="+0" />
+            <source>Protected Document</source>
+            <translation>Documento protetto</translation>
+        </message>
+        <message>
+            <location line="+0" />
             <source>Continue Here</source>
             <translation>Continua qui</translation>
         </message>
@@ -22142,6 +22171,16 @@ Avvio del programma di Office in corso, può richiedere alcuni secondi.</transla
         <name>pdfplugin::EditorPlugin</name>
         <message>
             <location line="+0" />
+            <source>This document has transparency effects (shadows): they can look different while you edit, they are kept when the changes are applied.</source>
+            <translation>Questo documento ha effetti di trasparenza (ombre): durante la modifica possono apparire diversi, quando applichi le modifiche vengono mantenuti.</translation>
+        </message>
+        <message>
+            <location line="+0" />
+            <source>The paragraph has more lines than before and there is no room on the page to move the content below it. The paragraph can overlap the content below it: shorten the text, or undo the change.</source>
+            <translation>Il paragrafo ha più righe di prima e nella pagina non c&apos;è spazio per spostare in basso il contenuto che lo segue. Il paragrafo può sovrapporsi al contenuto sotto: accorcia il testo oppure annulla la modifica.</translation>
+        </message>
+        <message>
+            <location line="+0" />
             <source>Double-click a text to type on it: the whole paragraph is edited and its lines are arranged automatically (Enter confirms, Shift+Enter starts a new line, Esc cancels). Click a text or an image to select it, drag it to move it, press Delete to remove it.</source>
             <translation>Doppio clic su un testo per scriverci sopra: si modifica tutto il paragrafo e le righe si dispongono da sole (Invio conferma, Maiusc+Invio va a capo, Esc annulla). Clic su un testo o un&apos;immagine per selezionarlo, trascinalo per spostarlo, premi Canc per eliminarlo.</translation>
         </message>
@@ -24090,6 +24129,11 @@ Versione installata: %2.</translation>
     </context>
     <context>
         <name>pdfviewer::PDFEditorRibbon</name>
+        <message>
+            <location line="+0" />
+            <source>Creates a new empty document (A4). The file name is requested on the first save.</source>
+            <translation>Crea un nuovo documento vuoto (A4). Il nome del file viene chiesto al primo salvataggio.</translation>
+        </message>
         <message>
             <location line="+0" />
             <source>Displays all the pages by the display engine of Google Chrome (PDFium). Turn it on, when a page is not displayed correctly. The pages, which cannot be displayed correctly, use it automatically.</source>

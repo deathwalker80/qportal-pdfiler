@@ -541,6 +541,18 @@ bool EditorParagraph::build(const pdf::PDFPageContentElement* clickedElement, co
         }
     }
 
+    // Justified paragraph: all the lines except the last one end at the right edge
+    m_justified = false;
+    if (!m_centered && m_lines.size() >= 3)
+    {
+        const double tolerance = qMax(0.25 * m_lines.front().size, 0.006 * (m_right - m_left));
+        m_justified = true;
+        for (size_t lineIndex = 0; lineIndex + 1 < m_lines.size() && m_justified; ++lineIndex)
+        {
+            m_justified = m_lines[lineIndex].endX >= m_right - tolerance;
+        }
+    }
+
     // Distance of the lines is the median of the distances of the original lines
     std::vector<double> distances;
     for (size_t i = 1; i < m_lines.size(); ++i)
@@ -919,11 +931,12 @@ std::vector<EditorParagraph::PlacedLine> EditorParagraph::layout(const QString& 
     };
 
     std::vector<PlacedLine> placedLines;
-    auto addLine = [&](const std::vector<Character>& characters)
+    auto addLine = [&](const std::vector<Character>& characters, bool wrapped)
     {
         const size_t lineIndex = placedLines.size();
 
         PlacedLine line;
+        line.wrapped = wrapped;
         line.baseline = lineIndex < originalLineCount ? m_lines[lineIndex].baseline : m_lines.back().baseline - double(lineIndex - originalLineCount + 1) * m_pitch;
         line.startX = getLineStart(lineIndex);
 
@@ -974,7 +987,7 @@ std::vector<EditorParagraph::PlacedLine> EditorParagraph::layout(const QString& 
     {
         if (word.lineBreakBefore && !current.empty())
         {
-            addLine(current);
+            addLine(current, false);
             current.clear();
         }
 
@@ -996,7 +1009,7 @@ std::vector<EditorParagraph::PlacedLine> EditorParagraph::layout(const QString& 
         // width is checked when the text is written (the lines are made shorter then)
         if (!current.empty() && estimateCharacters(candidate) > getAvailableWidth(placedLines.size()) * 1.02)
         {
-            addLine(current);
+            addLine(current, true);
             current.clear();
 
             candidate.clear();
@@ -1011,7 +1024,7 @@ std::vector<EditorParagraph::PlacedLine> EditorParagraph::layout(const QString& 
 
     if (!current.empty())
     {
-        addLine(current);
+        addLine(current, false);
     }
 
     return placedLines;

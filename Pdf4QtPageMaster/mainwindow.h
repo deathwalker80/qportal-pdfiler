@@ -255,6 +255,9 @@ private:
     /// \param insertRow Row of the workspace, where the first file is inserted
     /// \param pages Pages of the documents to be inserted (all pages, if empty)
     /// \returns Number of the inserted files
+    /// Asks the user, whether a document protected against changes of its pages is added
+    bool confirmProtectedDocument(const QString& fileName);
+
     int addSourceFiles(const QStringList& fileNames, int insertRow, const std::vector<pdf::PDFInteger>& pages = {});
     void setExportInProgress(bool inProgress);
     void hideExportProgress();

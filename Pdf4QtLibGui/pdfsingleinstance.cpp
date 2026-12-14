@@ -398,4 +398,20 @@ void PDFExitGuard::eventLoopFinished()
     s_exitGuardState.compare_exchange_strong(expectedState, 2);
 }
 
+void PDFStartupLog::write(const QString& application, const QString& text)
+{
+    constexpr qint64 MAX_LOG_SIZE = 256 * 1024;
+
+    QFile file(QDir(QDir::tempPath()).filePath("qportal-pdfiler-start.log"));
+    const QIODevice::OpenMode mode = file.size() > MAX_LOG_SIZE ? (QIODevice::WriteOnly | QIODevice::Truncate) : (QIODevice::WriteOnly | QIODevice::Append);
+    if (!file.open(mode | QIODevice::Text))
+    {
+        return;
+    }
+
+    const QString line = QString("%1 [%2 %3] %4\n").arg(QDateTime::currentDateTime().toString("yyyy-MM-dd HH:mm:ss.zzz"), application).arg(QCoreApplication::applicationPid()).arg(text);
+    file.write(line.toUtf8());
+    file.close();
+}
+
 }   // namespace pdfviewer

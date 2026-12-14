@@ -1020,6 +1020,9 @@ bool EditorPlugin::applyParagraphText(const EditorParagraph& paragraph, const QS
     std::set<int> keptSources;
 
     // Writes the parts of the line from the position, returns the right edge of the text
+    // Extra space added to each gap between the words (justified lines)
+    double extraGap = 0.0;
+
     auto placeLine = [&](const EditorParagraph::PlacedLine& line, double startX, std::vector<CreatedElement>& lineElements, double& left, double& right) -> bool
     {
         double x = startX;
@@ -1063,13 +1066,13 @@ bool EditorPlugin::applyParagraphText(const EditorParagraph& paragraph, const QS
             const QString coreText = segmentText.mid(leadingSpaces, segmentText.size() - leadingSpaces - trailingSpaces);
             if (coreText.isEmpty())
             {
-                x += paragraph.estimateWidth(placedSegment.source, segmentText);
+                x += paragraph.estimateWidth(placedSegment.source, segmentText) + extraGap;
                 continue;
             }
 
             if (leadingSpaces > 0)
             {
-                x += paragraph.estimateWidth(placedSegment.source, segmentText.left(leadingSpaces));
+                x += paragraph.estimateWidth(placedSegment.source, segmentText.left(leadingSpaces)) + extraGap;
             }
 
             // The original text of the element (with its codes) is placed from its origin
@@ -1103,7 +1106,7 @@ bool EditorPlugin::applyParagraphText(const EditorParagraph& paragraph, const QS
             // The next part continues after the text (the bounding box does not contain the spaces)
             const double textRight = boundingBox.isValid() ? boundingBox.right() : x + paragraph.estimateWidth(placedSegment.source, coreText);
             right = qMax(right, textRight);
-            x = textRight + (trailingSpaces > 0 ? paragraph.estimateWidth(placedSegment.source, segmentText.right(trailingSpaces)) : 0.03 * segment.size);
+            x = textRight + (trailingSpaces > 0 ? paragraph.estimateWidth(placedSegment.source, segmentText.right(trailingSpaces)) + extraGap : 0.03 * segment.size);
 
             lineElements.push_back({ placedSegment.source, std::move(element) });
         }
@@ -1111,6 +1114,53 @@ bool EditorPlugin::applyParagraphText(const EditorParagraph& paragraph, const QS
         return true;
     };
 
+    // Divides the line to the words, each word with the spaces after it is one part.
+    // Returns the number of the gaps between the words.
+    auto splitToWords = [](const EditorParagraph::PlacedLine& line, EditorParagraph::PlacedLine& wordLine) -> int
+    {
+        wordLine = line;
+        wordLine.segments.clear();
+
+        static const QRegularExpression expression("\\S+\\s*|\\s+");
+        for (const EditorParagraph::PlacedSegment& placedSegment : line.segments)
+        {
+            QRegularExpressionMatchIterator iterator = expression.globalMatch(placedSegment.text);
+            while (iterator.hasNext())
+            {
+                wordLine.segments.push_back({ placedSegment.source, iterator.next().captured(0) });
+            }
+        }
+
+        // Spaces at the start and at the end of the line are not gaps
+        while (!wordLine.segments.empty() && wordLine.segments.front().text.trimmed().isEmpty())
+        {
+            wordLine.segments.erase(wordLine.segments.begin());
+        }
+        while (!wordLine.segments.empty() && wordLine.segments.back().text.trimmed().isEmpty())
+        {
+            wordLine.segments.pop_back();
+        }
+        if (!wordLine.segments.empty())
+        {
+            QString& lastText = wordLine.segments.back().text;
+            while (!lastText.isEmpty() && lastText.back().isSpace())
+            {
+                lastText.chop(1);
+            }
+        }
+
+        int gaps = 0;
+        for (const EditorParagraph::PlacedSegment& placedSegment : wordLine.segments)
+        {
+            if (!placedSegment.text.isEmpty() && (placedSegment.text.back().isSpace() || placedSegment.text.front().isSpace()))
+            {
+                ++gaps;
+            }
+        }
+        return gaps;
+    };
+
+    double newLowestBaseline = 0.0;
     double widthFactor = 1.0;
     for (int iteration = 0; iteration < 4; ++iteration)
     {
@@ -1119,6 +1169,12 @@ bool EditorPlugin::applyParagraphText(const EditorParagraph& paragraph, const QS
 
         const std::vector<EditorParagraph::PlacedLine> lines = paragraph.layout(text, widthFactor);
         double overflow = 1.0;
+
+        newLowestBaseline = std::numeric_limits<double>::max();
+        for (const EditorParagraph::PlacedLine& placedLine : lines)
+        {
+            newLowestBaseline = qMin(newLowestBaseline, placedLine.baseline);
+        }
 
         for (size_t lineIndex = 0; lineIndex < lines.size(); ++lineIndex)
         {
@@ -1166,9 +1222,36 @@ bool EditorPlugin::applyParagraphText(const EditorParagraph& paragraph, const QS
                 }
             }
             else if (!paragraph.isSingleLine() && paragraph.getRight() > startX &&
-                     right > paragraph.getRight() + qMax(0.6 * paragraph.getLines().front().size, 0.02 * (paragraph.getRight() - paragraph.getLeft())))
+                     right > paragraph.getRight() + (paragraph.isJustified() ? 0.5 : qMax(0.6 * paragraph.getLines().front().size, 0.02 * (paragraph.getRight() - paragraph.getLeft()))))
             {
                 overflow = qMax(overflow, (right - startX) / (paragraph.getRight() - startX));
+            }
+
+            if (paragraph.isJustified() && line.wrapped && right <= paragraph.getRight())
+            {
+                // Justified line: the remaining space is divided to the gaps between the words
+                EditorParagraph::PlacedLine wordLine;
+                const int gaps = splitToWords(line, wordLine);
+                std::vector<CreatedElement> wordElements;
+                double wordLeft = 0.0;
+                double wordRight = 0.0;
+                if (gaps > 0 && placeLine(wordLine, startX, wordElements, wordLeft, wordRight))
+                {
+                    const double gap = (paragraph.getRight() - wordRight) / double(gaps);
+                    const double maximalGap = 1.2 * segments[line.segments.front().source].size;
+                    if (gap > 0.0 && gap <= maximalGap)
+                    {
+                        extraGap = gap;
+                        std::vector<CreatedElement> justifiedElements;
+                        const bool isPlaced = placeLine(wordLine, startX, justifiedElements, wordLeft, wordRight);
+                        extraGap = 0.0;
+                        if (!isPlaced)
+                        {
+                            return false;
+                        }
+                        lineElements = std::move(justifiedElements);
+                    }
+                }
             }
 
             for (CreatedElement& createdElement : lineElements)
@@ -1215,6 +1298,116 @@ bool EditorPlugin::applyParagraphText(const EditorParagraph& paragraph, const QS
         }
     }
 
+    // The paragraph has more (or less) lines than before: the content below it
+    // is moved, so the paragraph does not overlap it and no empty space remains
+    bool isOverlapping = false;
+    double oldLowestBaseline = std::numeric_limits<double>::max();
+    for (const EditorParagraph::Line& line : originalLines)
+    {
+        oldLowestBaseline = qMin(oldLowestBaseline, line.baseline);
+    }
+
+    const double shift = newLowestBaseline - oldLowestBaseline;
+    if (!paragraph.isSingleLine() && std::abs(shift) > 0.25 * paragraph.getLinePitch())
+    {
+        const pdf::PDFInteger pageIndex = segments[originalLines.front().segments.front()].element->getPageIndex();
+        const std::map<pdf::PDFInteger, std::vector<const pdf::PDFPageContentElement*>> elementsByPage = m_scene.getElementsByPage();
+        const auto pageElementsIterator = elementsByPage.find(pageIndex);
+        const pdf::PDFPage* page = m_document->getCatalog()->getPage(pageIndex);
+
+        std::set<pdf::PDFInteger> paragraphElements;
+        for (const EditorParagraph::Line& line : originalLines)
+        {
+            for (int source : line.segments)
+            {
+                paragraphElements.insert(segments[source].elementId);
+            }
+        }
+
+        if (pageElementsIterator != elementsByPage.cend() && page)
+        {
+            const QRectF pageRect = page->getMediaBox().normalized();
+            const double pageBottom = qMin(pageRect.top(), pageRect.bottom());
+            const double footerLimit = pageBottom + 0.07 * pageRect.height();
+            const double paragraphLeft = paragraph.getLeft();
+            const double paragraphRight = paragraph.getRight();
+            const double firstLineSize = originalLines.front().size;
+
+            std::vector<const pdf::PDFPageContentElement*> elementsBelow;
+            double lowest = std::numeric_limits<double>::max();
+            double nearestTop = std::numeric_limits<double>::lowest();
+            bool hasFooter = false;
+
+            for (const pdf::PDFPageContentElement* pageElement : pageElementsIterator->second)
+            {
+                if (paragraphElements.count(pageElement->getElementId()))
+                {
+                    continue;
+                }
+
+                const QRectF boundingBox = pageElement->getBoundingBox().normalized();
+                if (!boundingBox.isValid())
+                {
+                    continue;
+                }
+
+                const double elementBottom = qMin(boundingBox.top(), boundingBox.bottom());
+                const double elementTop = qMax(boundingBox.top(), boundingBox.bottom());
+
+                // Only the content, which is whole below the last line of the paragraph
+                if (elementTop > oldLowestBaseline - 0.1 * firstLineSize)
+                {
+                    continue;
+                }
+
+                // Footer of the page stays at its place
+                if (elementTop < footerLimit)
+                {
+                    hasFooter = true;
+                    continue;
+                }
+
+                // Only the content in the column of the paragraph
+                const double overlap = qMin(boundingBox.right(), paragraphRight) - qMax(boundingBox.left(), paragraphLeft);
+                if (overlap <= 0.5 * qMin(boundingBox.width(), paragraphRight - paragraphLeft))
+                {
+                    continue;
+                }
+
+                elementsBelow.push_back(pageElement);
+                lowest = qMin(lowest, elementBottom);
+                nearestTop = qMax(nearestTop, elementTop);
+            }
+
+            // The content, which follows the paragraph closely (the text flows), is moved
+            // with the paragraph, so the distance between them is kept. The content, which
+            // is far below the paragraph (free layout), is moved only when the paragraph
+            // would be painted over it.
+            const double descent = 0.3 * firstLineSize;
+            const bool isFlowing = !elementsBelow.empty() && (oldLowestBaseline - descent) - nearestTop <= 2.5 * paragraph.getLinePitch();
+            const bool isColliding = !elementsBelow.empty() && (newLowestBaseline - descent) < nearestTop;
+
+            if (!elementsBelow.empty() && (isFlowing || isColliding))
+            {
+                // Is there a room on the page for the content moved down?
+                const double limit = hasFooter ? footerLimit : pageBottom + 20.0;
+                if (shift > 0.0 || lowest + shift >= limit)
+                {
+                    for (const pdf::PDFPageContentElement* pageElement : elementsBelow)
+                    {
+                        pdf::PDFPageContentElement* movedElement = pageElement->clone();
+                        movedElement->performManipulation(pdf::PDFPageContentElement::Translate, QPointF(0.0, shift));
+                        replacedElements.push_back(movedElement);
+                    }
+                }
+                else
+                {
+                    isOverlapping = isColliding;
+                }
+            }
+        }
+    }
+
     // All the changes are one step of the undo
     {
         pdf::PDFTemporaryValueChange guard(&m_isUndoRedoInProgress, true);
@@ -1230,6 +1423,14 @@ bool EditorPlugin::applyParagraphText(const EditorParagraph& paragraph, const QS
         m_editorWidget->updateItemsInListWidget();
     }
     updateGraphics();
+
+    if (isOverlapping)
+    {
+        restoreCursor.dismiss();
+        QApplication::restoreOverrideCursor();
+        QMessageBox::information(m_widget, tr("Edit Text"), tr("The paragraph has more lines than before and there is no room on the page to move the content below it. The paragraph can overlap the content below it: shorten the text, or undo the change."));
+    }
+
     return true;
 }
 
@@ -1491,7 +1692,7 @@ void EditorPlugin::updateMessageBar()
             QString text = tr("Double-click a text to type on it: the whole paragraph is edited and its lines are arranged automatically (Enter confirms, Shift+Enter starts a new line, Esc cancels). Click a text or an image to select it, drag it to move it, press Delete to remove it.");
             if (hasDocumentSoftMasks())
             {
-                text += QString(" <b>%1</b>").arg(tr("This document has transparency effects (shadows), which can change when the changes are applied: check the result and save it under a new name."));
+                text += QString(" <b>%1</b>").arg(tr("This document has transparency effects (shadows): they can look different while you edit, they are kept when the changes are applied."));
             }
             textLabel->setText(text);
         }

@@ -446,6 +446,7 @@ void PDFPageContentEditorProcessor::performBeginTransparencyGroup(ProcessOrder o
         if (!isNormalBlendMode ||
             state->getAlphaFilling() != 1.0 ||
             state->getAlphaStroking() != 1.0 ||
+            state->getSoftMask() ||
             transparencyGroup.isolated ||
             transparencyGroup.knockout ||
             !transparencyGroup.colorSpaceObject.isNull())
@@ -458,6 +459,8 @@ void PDFPageContentEditorProcessor::performBeginTransparencyGroup(ProcessOrder o
             group->isolated = transparencyGroup.isolated;
             group->knockout = transparencyGroup.knockout;
             group->colorSpaceObject = transparencyGroup.colorSpaceObject;
+            group->softMask = state->getSoftMask();
+            group->softMaskMatrix = state->getSoftMaskMatrix();
 
             // The color space of the group can be a name of the color space resource
             // (of the resources, from which the group is painted), so it is resolved.

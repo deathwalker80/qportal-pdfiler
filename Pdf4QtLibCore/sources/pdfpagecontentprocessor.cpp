@@ -871,6 +871,7 @@ void PDFPageContentProcessor::processForm(const QTransform& matrix,
         m_graphicState.setAlphaFilling(1.0);
         m_graphicState.setAlphaStroking(1.0);
         m_graphicState.setSoftMask(nullptr);
+        m_graphicState.setSoftMaskMatrix(QTransform());
     }
 
     QTransform formMatrix = matrix * m_graphicState.getCurrentTransformationMatrix();
@@ -2120,6 +2121,10 @@ void PDFPageContentProcessor::processApplyGraphicState(const PDFDictionary* grap
     m_graphicState.setAlphaIsShape(alphaIsShape);
     m_graphicState.setStrokeAdjustment(strokeAdjustment);
     m_graphicState.setSoftMask(softMask);
+    if (graphicStateDictionary->hasKey("SMask"))
+    {
+        m_graphicState.setSoftMaskMatrix(softMask ? m_graphicState.getCurrentTransformationMatrix() : QTransform());
+    }
     m_graphicState.setBlackPointCompensationMode(blackPointCompensationMode);
     m_graphicState.setBlackGenerationFunction(qMove(blackGenerationFunctionObject));
     m_graphicState.setUndercolorRemovalFunction(qMove(undercolorRemovalFunctionObject));
@@ -3692,6 +3697,7 @@ void PDFPageContentProcessorState::setState(const PDFPageContentProcessorState& 
     setAlphaIsShape(state.getAlphaIsShape());
     setStrokeAdjustment(state.getStrokeAdjustment());
     setSoftMask(state.getSoftMask());
+    setSoftMaskMatrix(state.getSoftMaskMatrix());
     setBlackPointCompensationMode(state.getBlackPointCompensationMode());
     setBlackGenerationFunction(state.getBlackGenerationFunction());
     setUndercolorRemovalFunction(state.getUndercolorRemovalFunction());
@@ -3947,6 +3953,15 @@ void PDFPageContentProcessorState::setSoftMask(const PDFDictionary* softMask)
     if (m_softMask != softMask)
     {
         m_softMask = softMask;
+        m_stateFlags |= StateSoftMask;
+    }
+}
+
+void PDFPageContentProcessorState::setSoftMaskMatrix(const QTransform& softMaskMatrix)
+{
+    if (m_softMaskMatrix != softMaskMatrix)
+    {
+        m_softMaskMatrix = softMaskMatrix;
         m_stateFlags |= StateSoftMask;
     }
 }

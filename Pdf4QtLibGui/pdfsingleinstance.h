@@ -111,6 +111,20 @@ public:
     static void eventLoopFinished();
 };
 
+/// Writes the times of the start of the application to the log file
+/// qportal-pdfiler-start.log in the temporary directory. The log shows, where
+/// the time is spent, when the start of the application is slow.
+class PDF4QTLIBGUILIBSHARED_EXPORT PDFStartupLog
+{
+public:
+    PDFStartupLog() = delete;
+
+    /// Appends a line with the current time, the process and the text
+    /// \param application Short name of the application
+    /// \param text Text of the line
+    static void write(const QString& application, const QString& text);
+};
+
 }   // namespace pdfviewer
 
 #endif // PDFSINGLEINSTANCE_H

@@ -90,6 +90,7 @@ public:
         double startX = 0.0;
         std::vector<PlacedSegment> segments;
         bool unchanged = false;     ///< Line is the same as the original line (elements are kept)
+        bool wrapped = false;       ///< Line was ended by the wrapping (it is not the last line of its block)
     };
 
     /// Collects the paragraph of the clicked text element. Returns false, if the
@@ -105,6 +106,7 @@ public:
     double getCenter() const { return (m_left + m_right) * 0.5; }
     double getLinePitch() const { return m_pitch; }
     bool isCentered() const { return m_centered; }
+    bool isJustified() const { return m_justified; }
     bool isSingleLine() const { return m_lines.size() == 1; }
 
     /// Estimated width of the text written by the segment, on the page
@@ -151,6 +153,7 @@ private:
     double m_right = 0.0;
     double m_pitch = 0.0;
     bool m_centered = false;
+    bool m_justified = false;
 };
 
 }   // namespace pdfplugin

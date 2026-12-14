@@ -565,12 +565,46 @@ void PDFPageContentEditorContentStreamBuilder::writeStateDifference(QTextStream&
         stateDictionary.endDictionaryItem();
     }
 
+    // Soft mask is defined in the coordinate system, which was current, when it
+    // was set by the original content stream. The same matrix is set temporarily.
+    const bool isSoftMaskChanged = stateFlags.testFlag(PDFPageContentProcessorState::StateSoftMask);
+    const PDFDictionary* softMask = m_currentState.getSoftMask();
+    const QTransform softMaskMatrix = softMask ? m_currentState.getSoftMaskMatrix() : QTransform();
+    bool isSoftMaskMatrixWritten = false;
+
+    if (isSoftMaskChanged)
+    {
+        stateDictionary.beginDictionaryItem("SMask");
+        if (softMask)
+        {
+            PDFDictionaryBuilder softMaskDictionary;
+            for (size_t i = 0; i < softMask->getCount(); ++i)
+            {
+                softMaskDictionary.addEntry(softMask->getKey(i), softMask->getValue(i));
+            }
+            stateDictionary << PDFObject::createDictionary(qMove(softMaskDictionary));
+        }
+        else
+        {
+            stateDictionary << WrapName("None");
+        }
+        stateDictionary.endDictionaryItem();
+    }
+
     stateDictionary.endDictionary();
     PDFObject stateObject = stateDictionary.takeObject();
 
     const PDFDictionary* dictionary = m_document->getDictionaryFromObject(stateObject);
     if (dictionary && dictionary->getCount() > 0)
     {
+        if (isSoftMaskChanged && softMask && !softMaskMatrix.isIdentity() && softMaskMatrix.isInvertible())
+        {
+            stream << formatNumber(softMaskMatrix.m11()) << " " << formatNumber(softMaskMatrix.m12()) << " "
+                   << formatNumber(softMaskMatrix.m21()) << " " << formatNumber(softMaskMatrix.m22()) << " "
+                   << formatNumber(softMaskMatrix.dx()) << " " << formatNumber(softMaskMatrix.dy()) << " cm" << Qt::endl;
+            isSoftMaskMatrixWritten = true;
+        }
+
         // Apply state
         QByteArray key;
 
@@ -600,6 +634,14 @@ void PDFPageContentEditorContentStreamBuilder::writeStateDifference(QTextStream&
         }
 
         stream << "/" << key << " gs" << Qt::endl;
+
+        if (isSoftMaskMatrixWritten)
+        {
+            const QTransform inverted = softMaskMatrix.inverted();
+            stream << formatNumber(inverted.m11()) << " " << formatNumber(inverted.m12()) << " "
+                   << formatNumber(inverted.m21()) << " " << formatNumber(inverted.m22()) << " "
+                   << formatNumber(inverted.dx()) << " " << formatNumber(inverted.dy()) << " cm" << Qt::endl;
+        }
     }
 }
 
@@ -857,6 +899,7 @@ void PDFPageContentEditorContentStreamBuilder::beginTransparencyGroup(const PDFE
     m_currentState.setAlphaFilling(1.0);
     m_currentState.setAlphaStroking(1.0);
     m_currentState.setSoftMask(nullptr);
+    m_currentState.setSoftMaskMatrix(QTransform());
     m_currentState.setStateFlags(PDFPageContentProcessorState::StateFlags());
 }
 
@@ -927,6 +970,8 @@ void PDFPageContentEditorContentStreamBuilder::endTransparencyGroup()
     groupState.setBlendMode(group->blendMode);
     groupState.setAlphaFilling(group->alphaFilling);
     groupState.setAlphaStroking(group->alphaStroking);
+    groupState.setSoftMask(group->softMask);
+    groupState.setSoftMaskMatrix(group->softMask ? group->softMaskMatrix : QTransform());
     writeStateDifference(stream, groupState);
 
     stream << "/" << key << " Do" << Qt::endl;
@@ -943,6 +988,30 @@ void PDFPageContentEditorContentStreamBuilder::writePathGeometry(QTextStream& st
     for (int i = 0; i < elementCount; ++i)
     {
         QPainterPath::Element element = path.elementAt(i);
+
+        // Axis-aligned rectangle is written by the rectangle operator, as in the original
+        // content stream (the viewers paint such rectangles without seams between them)
+        if (element.type == QPainterPath::MoveToElement && i + 4 < elementCount)
+        {
+            const QPainterPath::Element p1 = path.elementAt(i + 1);
+            const QPainterPath::Element p2 = path.elementAt(i + 2);
+            const QPainterPath::Element p3 = path.elementAt(i + 3);
+            const QPainterPath::Element p4 = path.elementAt(i + 4);
+            const bool isLastOfSubpath = i + 5 >= elementCount || path.elementAt(i + 5).type == QPainterPath::MoveToElement;
+
+            if (isLastOfSubpath &&
+                p1.type == QPainterPath::LineToElement && p2.type == QPainterPath::LineToElement &&
+                p3.type == QPainterPath::LineToElement && p4.type == QPainterPath::LineToElement &&
+                p1.y == element.y && p2.x == p1.x && p3.y == p2.y && p3.x == element.x &&
+                p4.x == element.x && p4.y == element.y &&
+                p1.x != element.x && p2.y != p1.y)
+            {
+                stream << formatNumber(element.x) << " " << formatNumber(element.y) << " "
+                       << formatNumber(p1.x - element.x) << " " << formatNumber(p2.y - p1.y) << " re" << Qt::endl;
+                i += 4;
+                continue;
+            }
+        }
 
         switch (element.type)
         {

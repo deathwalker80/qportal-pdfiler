@@ -459,10 +459,12 @@ void PDFWelcomePage::startPdfTool(const QStringList& arguments)
     // the start can take some seconds (for example, when the program is checked by the antivirus)
     // and the window must not freeze meanwhile.
     showToolStartingMessage();
+    PDFStartupLog::write("editor", "PDF Tools requested, message displayed");
 
     QtConcurrent::run([program, arguments]() { return QProcess::startDetached(program, arguments); })
         .then(this, [this, program](bool isStarted)
     {
+        PDFStartupLog::write("editor", isStarted ? "process of PDF Tools created" : "process of PDF Tools cannot be created");
         if (!isStarted)
         {
             hideToolStartingMessage();
@@ -557,6 +559,7 @@ void PDFWelcomePage::onToolStartingTimer()
         m_isToolCheckRunning = false;
         if (isRunning)
         {
+            PDFStartupLog::write("editor", "PDF Tools answers, message hidden");
             hideToolStartingMessage();
         }
     });

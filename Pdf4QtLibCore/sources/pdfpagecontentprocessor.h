@@ -273,6 +273,11 @@ public:
     const PDFDictionary* getSoftMask() const;
     void setSoftMask(const PDFDictionary* softMask);
 
+    /// Returns the transformation matrix, which was current, when the soft mask
+    /// was set (the coordinate system of the soft mask is defined by this matrix)
+    const QTransform& getSoftMaskMatrix() const { return m_softMaskMatrix; }
+    void setSoftMaskMatrix(const QTransform& softMaskMatrix);
+
     BlackPointCompensationMode getBlackPointCompensationMode() const;
     void setBlackPointCompensationMode(BlackPointCompensationMode blackPointCompensationMode);
 
@@ -326,6 +331,7 @@ private:
     bool m_alphaIsShape;
     bool m_strokeAdjustment;
     const PDFDictionary* m_softMask;
+    QTransform m_softMaskMatrix;
     BlackPointCompensationMode m_blackPointCompensationMode;
     PDFObject m_blackGenerationFunction;
     PDFObject m_undercolorRemovalFunction;

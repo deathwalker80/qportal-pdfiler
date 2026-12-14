@@ -2742,6 +2742,19 @@ void PDFPageContentElementEdited::drawPage(QPainter* painter,
     Q_UNUSED(layoutGetter);
     Q_UNUSED(errors);
 
+    // Content painted through a soft mask (usually a shadow or a fading) can't be
+    // displayed correctly here - without the mask it would be painted as a solid area
+    // over the page. It is not displayed while editing, it stays in the document.
+    bool hasSoftMask = m_element->getState().getSoftMask() != nullptr;
+    for (PDFEditedPageContentTransparencyGroupPointer group = m_element->getTransparencyGroup(); group && !hasSoftMask; group = group->parent)
+    {
+        hasSoftMask = group->softMask != nullptr;
+    }
+    if (hasSoftMask)
+    {
+        return;
+    }
+
     painter->setWorldTransform(QTransform(pagePointToDevicePointMatrix), true);
     painter->setPen(convertor.convert(QPen(Qt::SolidLine)));
     painter->setBrush(Qt::NoBrush);

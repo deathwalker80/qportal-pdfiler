@@ -1710,6 +1710,17 @@ static SourceDocumentLoadResult loadSourceDocument(const QString& fileName)
     return loadResult;
 }
 
+bool MainWindow::confirmProtectedDocument(const QString& fileName)
+{
+    QMessageBox messageBox(QMessageBox::Question, tr("Protected Document"),
+                           tr("The document '%1' is protected: its author does not permit to assemble or to change its pages.\n\nDo you want to add it anyway?").arg(fileName),
+                           QMessageBox::NoButton, this);
+    QPushButton* addButton = messageBox.addButton(tr("Add Anyway"), QMessageBox::AcceptRole);
+    messageBox.addButton(tr("Do Not Add"), QMessageBox::RejectRole);
+    messageBox.exec();
+    return messageBox.clickedButton() == addButton;
+}
+
 int MainWindow::addSourceFiles(const QStringList& fileNames, int insertRow, const std::vector<pdf::PDFInteger>& pages)
 {
     if (m_isExporting || fileNames.isEmpty())
@@ -1765,6 +1776,7 @@ int MainWindow::addSourceFiles(const QStringList& fileNames, int insertRow, cons
         QFutureWatcher<ConversionResult> watcher;
         QEventLoop eventLoop;
         connect(&watcher, &QFutureWatcher<ConversionResult>::finished, &eventLoop, &QEventLoop::quit);
+        connect(&progressDialog, &QProgressDialog::canceled, &eventLoop, &QEventLoop::quit);
         watcher.setFuture(QtConcurrent::run([convertibleFileNames]()
         {
             QStringList errorMessages;
@@ -1776,10 +1788,15 @@ int MainWindow::addSourceFiles(const QStringList& fileNames, int insertRow, cons
             eventLoop.exec();
         }
 
-        const ConversionResult conversionResult = watcher.result();
-        for (qsizetype i = 0; i < convertibleFileNames.size(); ++i)
+        // If the user has stopped the loading, the conversion is left to finish
+        // in the background and its result is not used
+        if (watcher.isFinished())
         {
-            conversions[convertibleFileNames[i]] = { conversionResult.first.value(i), conversionResult.second.value(i) };
+            const ConversionResult conversionResult = watcher.result();
+            for (qsizetype i = 0; i < convertibleFileNames.size(); ++i)
+            {
+                conversions[convertibleFileNames[i]] = { conversionResult.first.value(i), conversionResult.second.value(i) };
+            }
         }
 
         QApplication::restoreOverrideCursor();
@@ -1844,14 +1861,23 @@ int MainWindow::addSourceFiles(const QStringList& fileNames, int insertRow, cons
         QFutureWatcher<SourceDocumentLoadResult> watcher;
         QEventLoop eventLoop;
         connect(&watcher, &QFutureWatcher<SourceDocumentLoadResult>::finished, &eventLoop, &QEventLoop::quit);
+        connect(&progressDialog, &QProgressDialog::canceled, &eventLoop, &QEventLoop::quit);
         watcher.setFuture(QtConcurrent::run(loadSourceDocument, documentFileName));
         if (!watcher.isFinished())
         {
             eventLoop.exec();
         }
-        SourceDocumentLoadResult loadResult = watcher.result();
 
         QApplication::restoreOverrideCursor();
+
+        if (!watcher.isFinished())
+        {
+            // The loading was stopped by the user: the file is left to be read
+            // in the background and it is not added
+            --processedCount;
+            break;
+        }
+        SourceDocumentLoadResult loadResult = watcher.result();
 
         if (loadResult.isPasswordRequired && loadResult.result != pdf::PDFDocumentReader::Result::OK)
         {
@@ -1885,8 +1911,12 @@ int MainWindow::addSourceFiles(const QStringList& fileNames, int insertRow, cons
         if (!securityHandler->isAllowed(pdf::PDFSecurityHandler::Permission::Assemble) &&
             !securityHandler->isAllowed(pdf::PDFSecurityHandler::Permission::Modify))
         {
-            failures << tr("%1 - the document is protected: its author does not permit to assemble or to change its pages.").arg(fileInfo.fileName());
-            continue;
+            // The user decides, whether the protected document is added
+            if (!confirmProtectedDocument(fileInfo.fileName()))
+            {
+                failures << tr("%1 - the document is protected and you chose not to add it.").arg(fileInfo.fileName());
+                continue;
+            }
         }
 
         if (loadResult.document.getCatalog()->getPageCount() == 0)
@@ -4483,8 +4513,10 @@ void MainWindow::performOperation(Operation operation)
             if (!securityHandler->isAllowed(pdf::PDFSecurityHandler::Permission::Assemble) &&
                 !securityHandler->isAllowed(pdf::PDFSecurityHandler::Permission::Modify))
             {
-                QMessageBox::critical(this, tr("Error"), tr("Document security doesn't permit to organize pages."));
-                break;
+                if (!confirmProtectedDocument(fileInfo.fileName()))
+                {
+                    break;
+                }
             }
 
             const pdf::PDFInteger pageCount = document.getCatalog()->getPageCount();

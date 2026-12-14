@@ -69,8 +69,10 @@ using namespace pagemastermain;
 
 int main(int argc, char *argv[])
 {
+    pdfviewer::PDFStartupLog::write("tools", "process started, main() entered");
     QApplication::setAttribute(Qt::AA_CompressHighFrequencyEvents, true);
     QApplication application(argc, argv);
+    pdfviewer::PDFStartupLog::write("tools", QString("application object created, version %1").arg(QPORTAL_PDFILER_VERSION));
 
     QCoreApplication::setOrganizationName("MelkaJ");
     QCoreApplication::setApplicationName("PDF4QT PageMaster");
@@ -110,6 +112,8 @@ int main(int argc, char *argv[])
     QIcon appIcon(":/app-icon.svg");
     QApplication::setWindowIcon(appIcon);
 
+    pdfviewer::PDFStartupLog::write("tools", "style and translation loaded");
+
     const QStringList fileNames = parser.positionalArguments();
     const bool showAddFilesDialog = parser.isSet(addFiles);
 
@@ -140,8 +144,11 @@ int main(int argc, char *argv[])
         }
     }
 
+    pdfviewer::PDFStartupLog::write("tools", "no running instance found, creating the window");
     pdfpagemaster::MainWindow mainWindow(nullptr);
+    pdfviewer::PDFStartupLog::write("tools", "window created");
     mainWindow.show();
+    pdfviewer::PDFStartupLog::write("tools", "window shown");
 
     // The window accepts the files of the instances started later
     singleInstance.setCurrentFileFunction([]() { return QString(); });
@@ -154,7 +161,9 @@ int main(int argc, char *argv[])
     QObject::connect(&application, &QGuiApplication::lastWindowClosed, &application, []() { pdfviewer::PDFExitGuard::mainWindowClosed(); });
     QTimer::singleShot(0, &mainWindow, [&mainWindow, fileNames, showAddFilesDialog]()
     {
+        pdfviewer::PDFStartupLog::write("tools", QString("event loop running, window ready (%1 file(s) to add)").arg(fileNames.size()));
         mainWindow.addFiles(fileNames);
+        pdfviewer::PDFStartupLog::write("tools", "files added");
 
         if (showAddFilesDialog)
         {

@@ -62,6 +62,8 @@ struct PDFEditedPageContentTransparencyGroup
     bool isolated = false;
     bool knockout = false;
     PDFObject colorSpaceObject; ///< Blending color space of the group, valid in the page resources (or null)
+    const PDFDictionary* softMask = nullptr; ///< Soft mask, with which the group is composed onto its backdrop (or null)
+    QTransform softMaskMatrix; ///< Transformation matrix, which was current, when the soft mask was set
 };
 
 class PDF4QTLIBCORESHARED_EXPORT PDFEditedPageContentElement
