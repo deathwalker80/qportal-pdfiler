@@ -115,6 +115,7 @@ private slots:
     void test_image_orientation_tiling_pattern();
     void test_rendered_page_is_unchanged();
     void test_other_resources_are_preserved();
+    void test_unchanged_image_is_not_duplicated();
     void test_numbers_are_not_written_in_exponential_notation();
     void test_complex_tiling_pattern_is_not_processed();
     void test_inserted_image_is_placed_into_the_rectangle();
@@ -1108,6 +1109,31 @@ void ContentEditorTest::test_other_resources_are_preserved()
     const pdf::PDFDictionary* xObjects = modifiedDocument->getDictionaryFromObject(resources->get("XObject"));
     QVERIFY(xObjects);
     QVERIFY(xObjects->getCount() > 0);
+}
+
+void ContentEditorTest::test_unchanged_image_is_not_duplicated()
+{
+    // The image, which was not changed, is painted by its original resource.
+    // A second copy of the image must not be stored into the document.
+    pdf::PDFDocument document = createDocumentWithImage(Variant::IndirectResources);
+    pdf::PDFEditedPageContent content = processPageContent(&document);
+
+    const pdf::PDFPage* originalPage = document.getCatalog()->getPage(0);
+    const pdf::PDFDictionary* originalResources = document.getDictionaryFromObject(originalPage->getResources());
+    QVERIFY(originalResources);
+    const pdf::PDFDictionary* originalXObjects = document.getDictionaryFromObject(originalResources->get("XObject"));
+    QVERIFY(originalXObjects);
+
+    pdf::PDFDocumentPointer modifiedDocument = rewritePageContent(&document, content, false, nullptr);
+    QVERIFY(modifiedDocument);
+
+    const pdf::PDFPage* page = modifiedDocument->getCatalog()->getPage(0);
+    const pdf::PDFDictionary* resources = modifiedDocument->getDictionaryFromObject(page->getResources());
+    QVERIFY(resources);
+    const pdf::PDFDictionary* xObjects = modifiedDocument->getDictionaryFromObject(resources->get("XObject"));
+    QVERIFY(xObjects);
+
+    QCOMPARE(xObjects->getCount(), originalXObjects->getCount());
 }
 
 void ContentEditorTest::test_numbers_are_not_written_in_exponential_notation()

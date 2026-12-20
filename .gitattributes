@@ -5,3 +5,6 @@
 *.traineddata binary
 *.tar.xz binary
 *.sh text eol=lf
+
+# Patches of the overlay ports are applied to sources with LF line endings
+*.patch text eol=lf

@@ -148,9 +148,9 @@ jobs:
         # Prebuilt PDFium (pdfium-binaries, MIT; PDFium BSD-3-Clause/Apache-2.0) for the compatible display
         # of the pages. The version and the checksum are pinned.
         run: |
-          url="https://github.com/bblanchon/pdfium-binaries/releases/download/chromium/8193/pdfium-win-x64.tgz"
+          url="https://github.com/bblanchon/pdfium-binaries/releases/download/chromium/8218/pdfium-win-x64.tgz"
           curl -sSfL -o pdfium-win-x64.tgz "$url"
-          echo "7af887b8d1644395b5b2f536c67e58c8901e6cd5d3ae78b6d1aa94e6cb92017f  pdfium-win-x64.tgz" | sha256sum -c -
+          echo "b2618ee0062c49b784d42457f8ec9a7fa600f2068f3a3da29abed81966eae6ec  pdfium-win-x64.tgz" | sha256sum -c -
           mkdir -p pdfium
           tar xzf pdfium-win-x64.tgz -C pdfium
           test -f pdfium/bin/pdfium.dll

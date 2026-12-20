@@ -1686,6 +1686,26 @@ void PDFPageContentEditorContentStreamBuilder::writeImageObject(QTextStream& str
 {
     QByteArray key;
 
+    // The image, which is already among the resources (it is unchanged image
+    // of the original page, or the same image is painted more times), is used
+    // by its existing name. A new copy of the image is not stored into the document.
+    for (size_t index = 0; index < m_xobjectDictionary.getCount(); ++index)
+    {
+        const PDFObject& resourceObject = m_xobjectDictionary.getValue(index);
+        const PDFObject& dereferencedObject = resourceObject.isReference() ? m_document->getObject(resourceObject) : resourceObject;
+        if (dereferencedObject.isStream() && dereferencedObject == imageObject)
+        {
+            key = m_xobjectDictionary.getKey(index).getString();
+            break;
+        }
+    }
+
+    if (!key.isEmpty())
+    {
+        stream << "/" << key << " Do" << Qt::endl;
+        return;
+    }
+
     int i = 0;
     while (true)
     {
