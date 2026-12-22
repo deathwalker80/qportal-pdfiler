@@ -8,3 +8,4 @@
 
 # Patches of the overlay ports are applied to sources with LF line endings
 *.patch text eol=lf
+*.diff text eol=lf
