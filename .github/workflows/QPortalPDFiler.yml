@@ -1,8 +1,8 @@
 name: Q-Portal PDFiler - Windows MSI
 
 # Builds the Windows x64 MSI installer and the portable ZIP of Q-Portal PDFiler.
-# Started manually (Actions > Run workflow) or by pushing a tag v*, which also creates a draft release.
-# A manual run with "create_release" creates the draft release too (tag v<version>, for example v1.0.0.3-beta).
+# Started manually (Actions > Run workflow). A run with "create_release" creates a draft release
+# (tag v<version>, for example v1.0.0.3-beta). Publishing the draft creates the tag and starts no new build.
 
 on:
   workflow_dispatch:
