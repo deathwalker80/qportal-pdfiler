@@ -11,9 +11,6 @@ on:
         description: 'Create a draft release with the MSI, the portable ZIP and the checksums'
         type: boolean
         default: false
-  push:
-    tags:
-      - 'v*'
 
 permissions:
   contents: read
@@ -148,9 +145,9 @@ jobs:
         # Prebuilt PDFium (pdfium-binaries, MIT; PDFium BSD-3-Clause/Apache-2.0) for the compatible display
         # of the pages. The version and the checksum are pinned.
         run: |
-          url="https://github.com/bblanchon/pdfium-binaries/releases/download/chromium/8218/pdfium-win-x64.tgz"
+          url="https://github.com/bblanchon/pdfium-binaries/releases/download/chromium/8230/pdfium-win-x64.tgz"
           curl -sSfL -o pdfium-win-x64.tgz "$url"
-          echo "b2618ee0062c49b784d42457f8ec9a7fa600f2068f3a3da29abed81966eae6ec  pdfium-win-x64.tgz" | sha256sum -c -
+          echo "87e9e231c61305fb571cd18e2fa19f9d95a2f3604bd2214a82153da9bfaebdfa  pdfium-win-x64.tgz" | sha256sum -c -
           mkdir -p pdfium
           tar xzf pdfium-win-x64.tgz -C pdfium
           test -f pdfium/bin/pdfium.dll
